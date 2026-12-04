@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "CampusOS ARK Sync",
+  "version": "1.0.0",
+  "description": "Sync student-authorized academic data from ARK to CampusOS",
+  "permissions": ["tabs"],
+  "host_permissions": [
+    "https://ark.iitism.ac.in/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://ark.iitism.ac.in/*"],
+      "js": ["content.js", "attendanceFetcher.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "externally_connectable": {
+    "matches": ["http://localhost:5173/*"]
+  }
+}
