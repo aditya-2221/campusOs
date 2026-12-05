@@ -3,39 +3,7 @@ import api from "./api";
 
 const EXTENSION_ID = import.meta.env.VITE_EXTENSION_ID;
 
-// Retrieve attendance from the Brave extension
-export const getAttendanceResultsFromExtension = () => {
-    return new Promise((resolve, reject) => {
-        const runtime = globalThis.chrome?.runtime;
 
-        if (!runtime?.sendMessage || !EXTENSION_ID) {
-            reject(new Error("CampusOS ARK extension is unavailable."));
-            return;
-        }
-
-        runtime.sendMessage(
-            EXTENSION_ID,
-            { type: "GET_ATTENDANCE_RESULTS" },
-            (response) => {
-                const runtimeError = runtime.lastError;
-
-                if (runtimeError) {
-                    reject(new Error(runtimeError.message));
-                    return;
-                }
-
-                if (!response?.success) {
-                    reject(new Error(
-                        response?.message || "Could not retrieve attendance."
-                    ));
-                    return;
-                }
-
-                resolve(response);
-            }
-        );
-    });
-};
 
 // Retrieve previously saved attendance
 export const getAttendance = async (academicYear) => {
@@ -47,39 +15,30 @@ export const getAttendance = async (academicYear) => {
 };
 
 // Save attendance to MongoDB
+
 export const syncAttendance = async () => {
-    const results = await getAttendanceResultsFromExtension();
+    // 1. Start automatic ARK fetching.
+    await startArkAttendanceSync();
 
-    // Prototype identity consistency check.
-    // This is not strong authentication of the ARK session.
-    const identityResponse = await new Promise((resolve, reject) => {
-        globalThis.chrome.runtime.sendMessage(
-            EXTENSION_ID,
-            { type: "GET_ARK_IDENTITY" },
-            (response) => {
-                const error = globalThis.chrome.runtime.lastError;
+    // 2. Wait until all three semesters are processed.
+    const results = await waitForAttendanceResults();
 
-                if (error) {
-                    reject(new Error(error.message));
-                    return;
-                }
-
-                if (!response?.success) {
-                    reject(new Error(
-                        response?.message || "Could not read ARK identity."
-                    ));
-                    return;
-                }
-
-                resolve(response);
-            }
-        );
+    // 3. Verify ARK identity.
+    const identityResponse = await sendExtensionMessage({
+        type: "GET_ARK_IDENTITY"
     });
+
+    if (!identityResponse?.success) {
+        throw new Error(
+            identityResponse?.message || "Could not read ARK identity."
+        );
+    }
 
     await api.post("/ark/verify", {
         admissionNumber: identityResponse.admissionNumber
     });
 
+    // 4. Save all semester results.
     const { data } = await api.post("/attendance/sync", {
         academicYear: results.academicYear,
         semesters: results.semesters
@@ -87,6 +46,7 @@ export const syncAttendance = async () => {
 
     return data;
 };
+
 
 export const getAttendanceTargets = async (academicYear) => {
     const { data } = await api.get("/attendance/targets", {
@@ -111,3 +71,84 @@ export const updateAttendanceTarget = async ({
 
     return data;
 };
+
+
+const delay = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+
+const sendExtensionMessage = (message) => {
+    return new Promise((resolve, reject) => {
+        const runtime = globalThis.chrome?.runtime;
+
+        if (!runtime?.sendMessage || !EXTENSION_ID) {
+            reject(new Error("CampusOS ARK extension is unavailable."));
+            return;
+        }
+
+        runtime.sendMessage(EXTENSION_ID, message, (response) => {
+            const error = runtime.lastError;
+
+            if (error) {
+                reject(new Error(error.message));
+                return;
+            }
+
+            resolve(response);
+        });
+    });
+};
+
+export const startArkAttendanceSync = async () => {
+    const response = await sendExtensionMessage({
+        type: "AUTO_SYNC_ATTENDANCE"
+    });
+
+    if (!response?.success) {
+        throw new Error(
+            response?.message || "Unable to start ARK attendance sync."
+        );
+    }
+
+    return response;
+};
+
+
+const waitForAttendanceResults = async () => {
+    const maxAttempts = 80;
+
+    await delay(1500);
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+            const response = await sendExtensionMessage({
+                type: "GET_ATTENDANCE_RESULTS"
+            });
+
+            if (
+                response?.success &&
+                response.academicYear &&
+                Array.isArray(response.semesters) &&
+                response.semesters.length === 3 &&
+                response.semesters.every((semester) =>
+                    [
+                        "attendance_available",
+                        "registered_not_started",
+                        "no_courses"
+                    ].includes(semester.status)
+                )
+            ) {
+                return response;
+            }
+        } catch (error) {
+            // ARK may be navigating or reloading.
+            // Retry until the timeout is reached.
+        }
+
+        await delay(1500);
+    }
+
+    throw new Error(
+        "ARK attendance sync timed out. Please check that ARK is logged in and try again."
+    );
+};
+

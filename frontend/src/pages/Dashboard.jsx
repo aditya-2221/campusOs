@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useSelector } from "react-redux";
 
+import MarksTab from "../components/MarksTab";
+import GradesTab from "../components/GradesTab";
+
 import {
     getAttendance,
     syncAttendance,
@@ -188,9 +191,8 @@ const CampusArt = () => (
 const NAV_ITEMS = [
     { id: "overview", label: "Overview", icon: "home", tab: "overview" },
     { id: "attendance", label: "Attendance", icon: "calendar", tab: "attendance" },
-    // Not routed yet — rendered as non-clickable placeholders.
-    { id: "results", label: "Results", icon: "bars" },
-    { id: "academics", label: "Academics", icon: "layers", chevron: true },
+    { id: "marks", label: "Marks", icon: "bars", tab: "marks" },
+    { id: "grades", label: "Grades", icon: "layers", tab: "grades" },
     { id: "study-hub", label: "Study Hub", icon: "book" },
     { id: "ai-assistant", label: "AI Assistant", icon: "spark" }
 ];
@@ -760,7 +762,13 @@ const Dashboard = () => {
                                     text={
                                         activeTab === "overview"
                                             ? "// overview"
-                                            : "// attendance"
+                                            : activeTab === "attendance"
+                                                ? "// attendance"
+                                                : activeTab === "marks"
+                                                    ? "// marks"
+                                                    : activeTab === "grades"
+                                                        ? "// grades"
+                                                        : "// academics"
                                     }
                                     speed={28}
                                     onDone={() =>
@@ -808,6 +816,8 @@ const Dashboard = () => {
                                 <span>⚠</span> {error}
                             </div>
                         )}
+
+
 
                         {/* ================= OVERVIEW TAB ================= */}
                         {activeTab === "overview" && (
@@ -1385,6 +1395,16 @@ const Dashboard = () => {
                                     </>
                                 )}
                             </section>
+                        )}
+
+                        {/* ================= MARKS TAB ================= */}
+                        {activeTab === "marks" && (
+                            <MarksTab academicYear={academicYear} />
+                        )}
+
+                        {/* ================= GRADES TAB ================= */}
+                        {activeTab === "grades" && (
+                            <GradesTab academicYear={academicYear} />
                         )}
                     </div>
                 </div>
@@ -2084,6 +2104,209 @@ const Dashboard = () => {
                     .spot { animation: none; }
                     .spot:hover { transform: none; }
                 }
+
+
+                /* ---------- marks tab ---------- */
+                .marks-section {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 16px;
+                }
+
+                .marks-year-label {
+                    margin: -4px 0 4px;
+                    color: rgba(255,255,255,0.42);
+                    font-family: 'JetBrains Mono', monospace;
+                    font-size: 12px;
+                }
+
+                .marks-summary-grid {
+                    display: grid;
+                    grid-template-columns: repeat(4, minmax(0, 1fr));
+                    gap: 12px;
+                }
+
+                .marks-summary-grid .stat {
+                    min-height: 105px;
+                }
+
+                .marks-list {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                }
+
+                .marks-card {
+                    padding: 20px 22px;
+                }
+
+                .marks-course-head {
+                    display: flex;
+                    align-items: flex-start;
+                    justify-content: space-between;
+                    gap: 16px;
+                    margin-bottom: 18px;
+                }
+
+                .marks-status {
+                    flex-shrink: 0;
+                    padding: 5px 10px;
+                    border-radius: 999px;
+                    border: 1px solid rgba(167,139,250,0.25);
+                    background: rgba(124,58,237,0.1);
+                    color: #c4b5fd;
+                    font-size: 11px;
+                    text-transform: capitalize;
+                }
+
+                .marks-target_achieved,
+                .marks-target_achieved_so_far {
+                    color: #6ee7b7;
+                    border-color: rgba(52,211,153,0.3);
+                    background: rgba(52,211,153,0.08);
+                }
+
+                .marks-target_unreachable,
+                .marks-target_missed {
+                    color: #fda4af;
+                    border-color: rgba(251,113,133,0.3);
+                    background: rgba(251,113,133,0.08);
+                }
+
+                .marks-components {
+                    display: grid;
+                    grid-template-columns: repeat(4, minmax(0, 1fr));
+                    gap: 10px;
+                }
+
+                .marks-component {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                    padding: 13px 14px;
+                    min-width: 0;
+                    border: 1px solid rgba(255,255,255,0.07);
+                    border-radius: 11px;
+                    background: rgba(255,255,255,0.025);
+                }
+
+                .marks-component > div {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                }
+
+                .marks-component-name {
+                    color: rgba(255,255,255,0.78);
+                    font-size: 12px;
+                    text-transform: capitalize;
+                    overflow-wrap: anywhere;
+                }
+
+                .marks-component-max {
+                    color: rgba(255,255,255,0.35);
+                    font-size: 11px;
+                }
+
+                .marks-component strong {
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+
+                .marks-component strong small {
+                    color: rgba(255,255,255,0.4);
+                    font-size: 12px;
+                    font-weight: 500;
+                }
+
+                .marks-pending {
+                    color: #fbbf24;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+
+                .marks-target-area {
+                    display: grid;
+                    grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.8fr);
+                    gap: 22px;
+                    align-items: center;
+                    margin-top: 18px;
+                    padding-top: 16px;
+                    border-top: 1px solid rgba(255,255,255,0.07);
+                }
+
+                .marks-target-input {
+                    display: flex;
+                    flex-direction: column;
+                    align-items: flex-start;
+                    gap: 8px;
+                }
+
+                .marks-analysis {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 8px;
+                    min-width: 0;
+                }
+
+                .marks-progress-meta {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 8px 20px;
+                    color: rgba(255,255,255,0.48);
+                    font-size: 12px;
+                }
+
+                .marks-no-target {
+                    margin-top: 12px;
+                }
+
+                .marks-practical-title {
+                    margin-top: 18px;
+                }
+
+                .marks-sync-time {
+                    margin: 4px 0 0;
+                    color: rgba(255,255,255,0.35);
+                    font-size: 11px;
+                    text-align: right;
+                }
+
+                @media (max-width: 1100px) {
+                    .marks-components {
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                    }
+
+                    .marks-summary-grid {
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                    }
+                }
+
+                @media (max-width: 700px) {
+                    .marks-target-area {
+                        grid-template-columns: 1fr;
+                        gap: 14px;
+                    }
+
+                    .marks-course-head {
+                        flex-direction: column;
+                    }
+                }
+
+                @media (max-width: 480px) {
+                    .marks-components {
+                        grid-template-columns: 1fr 1fr;
+                    }
+
+                    .marks-card {
+                        padding: 15px;
+                    }
+
+                    .marks-summary-grid {
+                        gap: 9px;
+                    }
+                }
+
             `}</style>
         </main>
     );

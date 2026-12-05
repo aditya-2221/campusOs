@@ -5,7 +5,7 @@ import cookieParser from "cookie-parser";
 import authRoutes from "./routes/auth.routes.js";
 import attendanceRoutes from "./routes/attendance.routes.js";
 import arkRoutes from "./routes/ark.routes.js";
-
+import marksRoutes from "./routes/marks.routes.js";
 const app = express();
 
 app.use(cors({
@@ -29,5 +29,5 @@ app.get("/api/v1/health", (req, res) => {
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/attendance", attendanceRoutes);
 app.use("/api/v1/ark", arkRoutes);
-
+app.use("/api/v1/marks", marksRoutes);
 export default app;
