@@ -3,13 +3,15 @@
     if (location.pathname !== "/stu-marks-view") return;
 
     const STORAGE_KEY = "campusOS_marks_fetch";
+    const SEMESTERS = ["Monsoon", "Winter", "Summer"];
+
     const log = (...args) =>
         console.log("[CampusOS Marks Fetcher]", ...args);
 
-    const delay = (ms) =>
+    const delay = ms =>
         new Promise(resolve => setTimeout(resolve, ms));
 
-    const cleanText = (value) =>
+    const cleanText = value =>
         (value ?? "").replace(/\s+/g, " ").trim();
 
     const readState = () => {
@@ -20,11 +22,11 @@
         }
     };
 
-    const saveState = (state) => {
+    const saveState = state => {
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     };
 
-    const parseNumber = (value) => {
+    const parseNumber = value => {
         const text = cleanText(value);
 
         if (!text || /^(--|—|n\/a|na|pending)$/i.test(text)) {
@@ -32,10 +34,10 @@
         }
 
         const match = text.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
-
         return match ? Number(match[0]) : null;
     };
-    const calculateCredits = (ltp) => {
+
+    const calculateCredits = ltp => {
         const match = cleanText(ltp).match(
             /^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/
         );
@@ -43,11 +45,59 @@
         if (!match) return null;
 
         const [, L, T, P] = match.map(Number);
-
         return Number((L + T + P * 0.5).toFixed(2));
     };
 
-    // Find the registered courses table.
+    // --------------------------------------------------
+    // Academic year and form helpers
+    // --------------------------------------------------
+
+    const getMarksForm = () => {
+        return [...document.querySelectorAll("form")].find(form => {
+            try {
+                return new URL(form.action, location.origin).pathname ===
+                    "/stu-marks-view";
+            } catch {
+                return false;
+            }
+        });
+    };
+
+    const getCurrentAcademicYear = select => {
+        const now = new Date();
+        const year = now.getFullYear();
+
+        // IIT academic year assumption: new academic year begins around June.
+        const startYear = now.getMonth() >= 5 ? year : year - 1;
+        const expected = `${startYear}-${startYear + 1}`;
+
+        const option = [...select.options].find(
+            option => option.value === expected
+        );
+
+        if (!option) {
+            throw new Error(
+                `Current academic year ${expected} was not found in ARK.`
+            );
+        }
+
+        return expected;
+    };
+
+    const setSelectValue = (select, value) => {
+        if (![...select.options].some(option => option.value === value)) {
+            throw new Error(`ARK option not found: ${value}`);
+        }
+
+        select.value = value;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    // --------------------------------------------------
+    // Course table parsing
+    // --------------------------------------------------
+
     const getCoursesTable = () => {
         return [...document.querySelectorAll("table")].find(table => {
             const headers = [...table.querySelectorAll("thead th")]
@@ -58,8 +108,7 @@
         });
     };
 
-    // Extract course details and ARK subject identifiers.
-    const parseCourses = (table) => {
+    const parseCourses = table => {
         const headers = [...table.querySelectorAll("thead th")]
             .map(th => cleanText(th.textContent).toLowerCase());
 
@@ -83,6 +132,7 @@
                 const marksButton = row.querySelector("button.showMarks");
 
                 if (!weightageButton || !marksButton) return null;
+
                 const ltp = index.ltp >= 0
                     ? cleanText(cells[index.ltp]?.textContent)
                     : "";
@@ -91,9 +141,11 @@
                     courseCode: cleanText(cells[index.courseCode]?.textContent),
                     courseName: cleanText(cells[index.courseName]?.textContent),
                     courseType: index.courseType >= 0
-                        ? cleanText(cells[index.courseType]?.textContent) : "",
+                        ? cleanText(cells[index.courseType]?.textContent)
+                        : "",
                     category: index.category >= 0
-                        ? cleanText(cells[index.category]?.textContent) : "",
+                        ? cleanText(cells[index.category]?.textContent)
+                        : "",
                     ltp,
                     credits: calculateCredits(ltp),
                     subId: marksButton.getAttribute("sub_id")
@@ -106,7 +158,10 @@
             );
     };
 
-    // Parse the HTML returned by ARK.
+    // --------------------------------------------------
+    // ARK response parsing
+    // --------------------------------------------------
+
     const parseDetailTable = (html, kind) => {
         const parsed = new DOMParser().parseFromString(html, "text/html");
 
@@ -125,9 +180,7 @@
         });
 
         if (!table) {
-            throw new Error(
-                `ARK returned an invalid ${kind} response.`
-            );
+            throw new Error(`ARK returned an invalid ${kind} response.`);
         }
 
         const headers = [...table.querySelectorAll("th")]
@@ -155,8 +208,9 @@
             .filter(item => item.name);
     };
 
-    // Request ARK directly from the authenticated ARK page.
-
+    // --------------------------------------------------
+    // Authenticated ARK requests
+    // --------------------------------------------------
 
     const fetchCourseDetails = async (
         course,
@@ -175,7 +229,6 @@
         formData.append("session", semester);
         formData.append("session_year", academicYear);
 
-        // Read Laravel's XSRF cookie.
         const xsrfCookie = document.cookie
             .split("; ")
             .find(cookie => cookie.startsWith("XSRF-TOKEN="));
@@ -213,33 +266,156 @@
             );
         }
 
-        const html = await response.text();
-
-        return parseDetailTable(html, kind);
+        return parseDetailTable(await response.text(), kind);
     };
 
+    // --------------------------------------------------
+    // Semester navigation
+    // --------------------------------------------------
 
+    const finish = state => {
+        state.phase = state.errors.length === 0
+            ? "completed"
+            : "completed_with_errors";
 
-    const start = async () => {
-        const existing = readState();
+        state.completed = true;
+        state.completedAt = new Date().toISOString();
 
-        if (existing?.phase === "running") {
-            log("Extraction already running.");
+        saveState(state);
+
+        window.campusOSMarksResults = state;
+
+        log("All semester extraction finished.", {
+            academicYear: state.academicYear,
+            semesters: state.semesters.length,
+            errors: state.errors.length,
+            phase: state.phase
+        });
+    };
+
+    const submitCurrentSemester = state => {
+        if (state.semesterIndex >= SEMESTERS.length) {
+            finish(state);
             return;
         }
 
-        const academicYear = cleanText(
-            document.querySelector("#session_year_val")?.value
+        const semester = SEMESTERS[state.semesterIndex];
+        const form = getMarksForm();
+
+        if (!form) {
+            state.errors.push({
+                semester,
+                message: "ARK marks form not found."
+            });
+            state.semesterIndex++;
+            saveState(state);
+            submitCurrentSemester(state);
+            return;
+        }
+
+        const yearSelect = form.querySelector(
+            'select[name="session_year"]'
         );
 
-        const semester = cleanText(
-            document.querySelector("#session_val")?.value
+        const semesterSelect = form.querySelector(
+            'select[name="session"]'
         );
+
+        if (!yearSelect || !semesterSelect) {
+            state.errors.push({
+                semester,
+                message: "ARK session dropdowns not found."
+            });
+            state.semesterIndex++;
+            saveState(state);
+            submitCurrentSemester(state);
+            return;
+        }
+
+        try {
+            setSelectValue(yearSelect, state.academicYear);
+            setSelectValue(semesterSelect, semester);
+
+            state.pendingSemester = semester;
+            state.phase = "awaiting_result";
+            state.updatedAt = new Date().toISOString();
+
+            saveState(state);
+
+            log(`Submitting ${semester} ${state.academicYear}`);
+
+            const submitButton = form.querySelector(
+                'button[type="submit"], input[type="submit"]'
+            );
+
+            if (submitButton) {
+                form.requestSubmit(submitButton);
+            } else {
+                form.requestSubmit();
+            }
+        } catch (error) {
+            state.errors.push({
+                semester,
+                message: error.message
+            });
+
+            state.semesterIndex++;
+            saveState(state);
+            submitCurrentSemester(state);
+        }
+    };
+
+    // --------------------------------------------------
+    // Process the semester currently displayed by ARK
+    // --------------------------------------------------
+
+    const processLoadedSemester = async state => {
+        if (
+            state.phase !== "awaiting_result" &&
+            state.phase !== "extracting"
+        ) {
+            return;
+        }
+
+        const semester = state.pendingSemester;
+        const academicYear = state.academicYear;
+
+        if (!semester) {
+            state.errors.push({
+                message: "Pending semester information is missing."
+            });
+            state.semesterIndex++;
+            submitCurrentSemester(state);
+            return;
+        }
 
         const table = getCoursesTable();
 
-        if (!academicYear || !semester || !table) {
-            log("Submit the academic year and semester in ARK first.");
+        if (!table) {
+            const semester = SEMESTERS[state.semesterIndex];
+
+            state.semesters.push({
+                academicYear: state.academicYear,
+                semester,
+                courses: [],
+                status: "skipped",
+                reason: "No registered courses for this semester."
+            });
+
+            log(`Skipping ${semester}: no registered courses.`);
+
+            state.semesterIndex++;
+            state.courseIndex = 0;
+            state.currentSemesterResult = null;
+
+            saveState(state);
+
+            if (state.semesterIndex < SEMESTERS.length) {
+                submitCurrentSemester(state);
+            } else {
+                finish(state);
+            }
+
             return;
         }
 
@@ -248,29 +424,92 @@
         try {
             courses = parseCourses(table);
         } catch (error) {
-            log(error.message);
+            state.errors.push({
+                semester,
+                message: error.message
+            });
+
+            state.semesters.push({
+                academicYear,
+                semester,
+                courses: [],
+                status: "error",
+                errors: [error.message]
+            });
+
+            state.semesterIndex++;
+            state.phase = "ready";
+            saveState(state);
+
+            submitCurrentSemester(state);
             return;
         }
 
-        const state = {
-            academicYear,
-            semester,
-            phase: "running",
-            completed: false,
-            startedAt: new Date().toISOString(),
-            courses: [],
-            errors: []
-        };
+        // A valid table with no registered courses is not an extraction error.
+        if (courses.length === 0) {
+            log(`No registered courses for ${semester}. Skipping.`);
 
+            state.semesters.push({
+                academicYear,
+                semester,
+                courses: [],
+                status: "no_courses",
+                errors: []
+            });
+
+            state.semesterIndex++;
+            state.phase = "ready";
+            saveState(state);
+
+            submitCurrentSemester(state);
+            return;
+        }
+
+        // Resume an interrupted semester without discarding completed courses.
+        if (
+            state.phase !== "extracting" ||
+            !state.currentSemesterResult ||
+            state.currentSemesterResult.semester !== semester
+        ) {
+            state.currentSemesterResult = {
+                academicYear,
+                semester,
+                courses: [],
+                errors: []
+            };
+
+            state.courseIndex = 0;
+        }
+
+        state.phase = "extracting";
         saveState(state);
 
+        const semesterResult = state.currentSemesterResult;
+
         log(
-            `Starting extraction for ${semester} ${academicYear}`,
+            `Extracting ${semester} ${academicYear}:`,
             courses.length,
             "courses"
         );
 
-        for (const course of courses) {
+        for (
+            let i = state.courseIndex || 0;
+            i < courses.length;
+            i++
+        ) {
+            const course = courses[i];
+
+            // Avoid duplicate results when resuming.
+            if (
+                semesterResult.courses.some(
+                    item => item.courseCode === course.courseCode
+                )
+            ) {
+                state.courseIndex = i + 1;
+                saveState(state);
+                continue;
+            }
+
             const result = {
                 courseCode: course.courseCode,
                 courseName: course.courseName,
@@ -333,7 +572,13 @@
             } catch (error) {
                 result.error = error.message;
 
+                semesterResult.errors.push({
+                    courseCode: course.courseCode,
+                    message: error.message
+                });
+
                 state.errors.push({
+                    semester,
                     courseCode: course.courseCode,
                     message: error.message
                 });
@@ -344,50 +589,123 @@
                 );
             }
 
-            state.courses.push(result);
+            semesterResult.courses.push(result);
+
+            state.courseIndex = i + 1;
+            state.currentSemesterResult = semesterResult;
             saveState(state);
 
             await delay(300);
         }
 
-        state.phase = state.errors.length === 0
+        semesterResult.status = semesterResult.errors.length === 0
             ? "completed"
-            : state.courses.every(course => course.error)
-                ? "error"
-                : "completed_with_errors";
+            : "completed_with_errors";
 
-        state.completed = state.phase !== "error";
-        state.completedAt = new Date().toISOString();
+        state.semesters.push(semesterResult);
+
+        state.currentSemesterResult = null;
+        state.courseIndex = 0;
+        state.semesterIndex++;
+        state.phase = "ready";
 
         saveState(state);
 
-        window.campusOSMarksResults = state;
+        log(`${semester} extraction completed.`);
 
-        log("Extraction finished", {
-            phase: state.phase,
-            courses: state.courses.length,
-            errors: state.errors.length
-        });
+        // Submit the next semester. The page reload resumes this state.
+        submitCurrentSemester(state);
     };
 
-    // Public entry point for the extension content script.
+    // --------------------------------------------------
+    // Public entry point
+    // --------------------------------------------------
+
     window.campusOSStartMarksFetch = () => {
-        if (readState()?.phase === "running") {
-            log("Extraction already running.");
+        const existing = readState();
+
+        if (
+            existing?.mode === "auto" &&
+            ["awaiting_result", "extracting"].includes(existing.phase)
+        ) {
+            log("Marks automation is already running.");
             return;
         }
 
-        sessionStorage.removeItem(STORAGE_KEY);
-        start();
+        const form = getMarksForm();
+        const yearSelect = form?.querySelector(
+            'select[name="session_year"]'
+        );
+
+        if (!form || !yearSelect) {
+            log("ARK marks form or academic year dropdown not found.");
+            return;
+        }
+
+        let academicYear;
+
+        try {
+            academicYear = getCurrentAcademicYear(yearSelect);
+        } catch (error) {
+            log(error.message);
+            return;
+        }
+
+        const state = {
+            mode: "auto",
+            academicYear,
+            semesters: [],
+            errors: [],
+            semesterIndex: 0,
+            courseIndex: 0,
+            pendingSemester: null,
+            currentSemesterResult: null,
+            phase: "ready",
+            completed: false,
+            startedAt: new Date().toISOString()
+        };
+
+        saveState(state);
+
+        log(`Starting all-semester marks extraction for ${academicYear}`);
+
+        submitCurrentSemester(state);
     };
+
+    // --------------------------------------------------
+    // Resume after ARK form submission / page reload
+    // --------------------------------------------------
 
     const saved = readState();
 
-    if (!saved || saved.phase === "error") {
-        start();
-    } else if (saved.phase === "completed" ||
-        saved.phase === "completed_with_errors") {
-        window.campusOSMarksResults = saved;
-        log("Previous extraction restored.");
+    if (saved?.mode === "auto") {
+        if (
+            saved.phase === "awaiting_result" ||
+            saved.phase === "extracting"
+        ) {
+            processLoadedSemester(saved).catch(error => {
+                log("Semester processing failed:", error);
+
+                const latest = readState() || saved;
+
+                latest.errors ||= [];
+                latest.errors.push({
+                    semester: latest.pendingSemester,
+                    message: error.message
+                });
+
+                latest.phase = "error";
+                latest.completed = false;
+
+                saveState(latest);
+            });
+
+        } else if (
+            saved.phase === "completed" ||
+            saved.phase === "completed_with_errors"
+        ) {
+            window.campusOSMarksResults = saved;
+            log("Previous all-semester extraction restored.");
+        }
     }
 })();

@@ -59,49 +59,85 @@ export const updateMarksTarget = async ({
 };
 
 export const syncMarks = async () => {
-    // Start extraction on the ARK marks page.
+    // 1. Start extraction through the Chrome extension.
     const startResponse = await sendExtensionMessage({
         type: "AUTO_SYNC_MARKS"
     });
 
     if (!startResponse?.success) {
         throw new Error(
-            startResponse?.message || "Unable to start ARK marks sync."
+            startResponse?.message || "Unable to start ARK marks extraction."
         );
     }
 
-    // Wait for the extension to finish extracting marks.
+    // 2. Wait for extraction to finish.
     let results = null;
-    const maxAttempts = 80;
-
-    await delay(1500);
+    const maxAttempts = 120;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        await delay(1500);
+
         const response = await sendExtensionMessage({
             type: "GET_MARKS_RESULTS"
         });
 
         if (
             response?.success &&
-            response.academicYear &&
-            response.semester &&
-            Array.isArray(response.courses) &&
-            response.phase === "completed"
+            ["completed", "completed_with_errors"].includes(response.phase)
         ) {
             results = response;
             break;
         }
-
-        await delay(1500);
     }
 
     if (!results) {
         throw new Error(
-            "ARK marks sync timed out. Check the ARK marks page and try again."
+            "ARK marks extraction timed out. Check the ARK page and try again."
         );
     }
 
-    // Verify the ARK identity using the same flow as attendance.
+    if (!results.academicYear || !Array.isArray(results.semesters)) {
+        throw new Error("Invalid marks extraction response.");
+    }
+
+    // 3. Stop if extraction contains errors.
+    if (
+        results.phase === "completed_with_errors" ||
+        results.errors?.length > 0
+    ) {
+        throw new Error(
+            `Marks extraction completed with errors: ${JSON.stringify(results.errors)}`
+        );
+    }
+
+    // 4. Validate semester data before sending anything to the backend.
+    const semestersToSync = results.semesters.filter(
+        (semester) =>
+            semester.status === "completed" &&
+            Array.isArray(semester.courses) &&
+            semester.courses.length > 0
+    );
+
+    const skippedSemesters = results.semesters
+        .filter((semester) => semester.status === "skipped")
+        .map((semester) => ({
+            semester: semester.semester,
+            reason: semester.reason || "No registered courses."
+        }));
+
+    if (semestersToSync.length === 0) {
+        throw new Error("No completed semester contains courses to sync.");
+    }
+
+    for (const semester of semestersToSync) {
+        if (semester.courses.some((course) => course.error)) {
+            throw new Error(
+                `Some courses could not be extracted for ${semester.semester}. Sync cancelled to prevent incomplete data.`
+            );
+        }
+    }
+
+    // 5. Verify ARK identity before syncing.
     const identityResponse = await sendExtensionMessage({
         type: "GET_ARK_IDENTITY"
     });
@@ -116,15 +152,35 @@ export const syncMarks = async () => {
         admissionNumber: identityResponse.admissionNumber
     });
 
-    // Save the extracted semester to MongoDB.
-    const { data } = await api.post("/marks/sync", {
-        academicYear: results.academicYear,
-        semester: results.semester,
-        courses: results.courses
-    });
+    // 6. Sync each completed semester separately.
+    const syncResults = [];
 
+    for (const semester of semestersToSync) {
+        const { data } = await api.post("/marks/sync", {
+            academicYear: results.academicYear,
+            semester: semester.semester,
+            courses: semester.courses
+        });
+
+        syncResults.push({
+            semester: semester.semester,
+            status: "synced",
+            coursesCount: semester.courses.length,
+            data
+        });
+    }
+
+    // 7. Return a complete sync summary.
     return {
-        ...data,
+        success: true,
+        academicYear: results.academicYear,
+        phase: results.phase,
+        syncedSemesters: syncResults,
+        skippedSemesters,
+        totalCoursesSynced: syncResults.reduce(
+            (total, item) => total + item.coursesCount,
+            0
+        ),
         extractionErrors: results.errors || []
     };
 };

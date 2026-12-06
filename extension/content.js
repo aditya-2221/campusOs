@@ -102,13 +102,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 });
 
-// Start marks extraction for the session currently selected and submitted in ARK.
+
+// Start automatic marks extraction for all semesters of the current academic year.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "START_AUTO_MARKS_FETCH") {
         if (location.pathname !== "/stu-marks-view") {
             sendResponse({
                 success: false,
-                message: "Open ARK View Marks, select a session and submit first."
+                message: "Open the ARK View Marks page first."
             });
             return;
         }
@@ -129,14 +130,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
             sendResponse({
                 success: true,
-                message: "Marks extraction started for the currently selected semester."
+                message: "Automatic marks extraction started for the current academic year."
             });
         } else {
-            // The fetcher may not have loaded yet. Reloading lets the registered
-            // content script run it automatically on the submitted marks page.
             sendResponse({
                 success: true,
-                message: "Reloading ARK View Marks to start extraction."
+                message: "Reloading ARK View Marks to initialize marks extraction."
             });
 
             location.reload();
@@ -159,10 +158,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (!state || !completedPhases.includes(state.phase)) {
                 sendResponse({
                     success: false,
-                    message: state?.phase === "running"
-                        ? "Marks extraction is still running."
-                        : "Marks extraction is not completed yet.",
-                    phase: state?.phase || "not_started"
+                    message: state?.phase === "error"
+                        ? "Marks extraction encountered an error."
+                        : "All-semester marks extraction is not completed yet.",
+                    phase: state?.phase || "not_started",
+                    errors: state?.errors || []
                 });
                 return;
             }
@@ -170,16 +170,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             sendResponse({
                 success: true,
                 academicYear: state.academicYear,
-                semester: state.semester,
-                courses: state.courses,
+                semesters: state.semesters || [],
                 errors: state.errors || [],
                 phase: state.phase,
                 completed: state.completed,
                 startedAt: state.startedAt,
                 completedAt: state.completedAt
             });
+
         } catch (error) {
-            console.error("[CampusOS] Could not read marks results:", error);
+            console.error(
+                "[CampusOS] Could not read marks results:",
+                error
+            );
 
             sendResponse({
                 success: false,
@@ -190,9 +193,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 
+
 // Start Grade Sheet PDF extraction and return its result.
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+
+    // START GRADE SHEET EXTRACTION
     if (message.type === "START_AUTO_GRADE_FETCH") {
+
         if (location.pathname.toLowerCase() !== "/gradesheet") {
             sendResponse({
                 success: false,
@@ -209,10 +217,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             return;
         }
 
+        // Clear previous results.
         sessionStorage.removeItem(CAMPUSOS_GRADE_KEY);
         sessionStorage.removeItem("campusOS_grade_parsed");
         sessionStorage.removeItem("campusOS_parsed_grades");
 
+        // Confirm fetcher availability.
         if (typeof window.campusOSFetchGradeSheet !== "function") {
             sendResponse({
                 success: false,
@@ -221,15 +231,69 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             return;
         }
 
+        // Acknowledge the request immediately.
         sendResponse({
             success: true,
             message: "Grade Sheet extraction started."
         });
 
-        window.campusOSFetchGradeSheet()
-            .then(async (fetchResult) => {
+        // Run the remaining workflow asynchronously.
+        (async () => {
+            try {
+                // 1. Find the B.tech button.
+                const btechButton = [
+                    ...document.querySelectorAll(
+                        "button, a, input[type='button'], input[type='submit']"
+                    )
+                ].find(element => {
+                    const text = (
+                        element.innerText ||
+                        element.value ||
+                        ""
+                    ).trim().toLowerCase();
+
+                    return text === "b.tech";
+                });
+
+                if (!btechButton) {
+                    throw new Error("B.tech button not found.");
+                }
+
+                // 2. Click B.tech.
+                console.log("[CampusOS] Clicking B.tech...");
+                btechButton.click();
+
+                // 3. Wait for the PDF form to appear.
+                let form = null;
+
+                for (let attempt = 0; attempt < 40; attempt++) {
+                    form = [...document.forms].find(form =>
+                        form.action.includes("/view-grade-pdf")
+                    );
+
+                    if (form) break;
+
+                    await new Promise(resolve =>
+                        setTimeout(resolve, 500)
+                    );
+                }
+
+                if (!form) {
+                    throw new Error(
+                        "Grade Sheet form did not appear after clicking B.tech."
+                    );
+                }
+
+                console.log("[CampusOS] Grade Sheet form detected.");
+
+                // 4. Fetch the PDF.
+                const fetchResult =
+                    await window.campusOSFetchGradeSheet();
+
                 if (!fetchResult?.success) {
-                    throw new Error(fetchResult?.error || "PDF fetching failed.");
+                    throw new Error(
+                        fetchResult?.error || "PDF fetching failed."
+                    );
                 }
 
                 const pdfState = JSON.parse(
@@ -237,11 +301,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 );
 
                 if (!pdfState?.pdfBase64) {
-                    throw new Error("Fetched PDF data not found.");
+                    throw new Error("Fetched Grade Sheet PDF not found.");
                 }
 
+                // 5. Parse the PDF.
                 if (typeof window.campusOSParseGradeSheet !== "function") {
-                    throw new Error("Grade parser is not loaded.");
+                    throw new Error("Grade Sheet parser is not loaded.");
                 }
 
                 const parsed = await window.campusOSParseGradeSheet(
@@ -253,10 +318,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     JSON.stringify(parsed)
                 );
 
-                console.log("[CampusOS] Parsed Grade Sheet:", parsed);
-            })
-            .catch(error => {
-                console.error("[CampusOS] Grade extraction failed:", error);
+                if (!parsed?.success) {
+                    throw new Error(
+                        parsed?.error || "Grade Sheet parsing failed."
+                    );
+                }
+
+                console.log(
+                    "[CampusOS] Grade Sheet parsed successfully:",
+                    parsed
+                );
+
+            } catch (error) {
+                console.error(
+                    "[CampusOS] Grade extraction failed:",
+                    error
+                );
 
                 sessionStorage.setItem(
                     "campusOS_grade_parsed",
@@ -265,11 +342,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                         error: error.message
                     })
                 );
-            });
+            }
+        })();
 
         return;
     }
 
+
+    // GET GRADE SHEET RESULTS
     if (message.type === "GET_GRADE_RESULTS") {
         try {
             const state = JSON.parse(
@@ -288,7 +368,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             if (state.phase !== "completed") {
                 sendResponse({
                     success: false,
-                    message: state.error || "Grade Sheet extraction is not completed.",
+                    message:
+                        state.error ||
+                        "Grade Sheet extraction is not completed.",
                     phase: state.phase
                 });
                 return;
@@ -299,18 +381,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             );
 
             sendResponse({
-                success: true,
+                success: parsedState?.success === true,
                 phase: state.phase,
                 fileName: state.fileName,
                 pdfBase64: state.pdfBase64,
                 size: state.size,
                 fetchedAt: state.fetchedAt,
-
                 parsed: parsedState || null,
                 parsingCompleted: parsedState?.success === true,
+                message: parsedState?.success
+                    ? "Grade Sheet fetched and parsed successfully."
+                    : parsedState?.error || "Grade Sheet parsing is not completed."
             });
+
         } catch (error) {
-            console.error("[CampusOS] Could not read grade results:", error);
+            console.error(
+                "[CampusOS] Could not read grade results:",
+                error
+            );
 
             sendResponse({
                 success: false,
@@ -319,3 +407,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
     }
 });
+
