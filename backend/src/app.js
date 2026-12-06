@@ -9,6 +9,9 @@ import marksRoutes from "./routes/marks.routes.js";
 import studyDriveRoutes from "./routes/studyDrive.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
 import quizRoutes from "./routes/quiz.routes.js";
+import profileRoutes from "./routes/profile.routes.js";
+import timetableRoutes from "./routes/timetable.routes.js";
+
 const app = express();
 
 app.use(cors({
@@ -36,5 +39,7 @@ app.use("/api/v1/marks", marksRoutes);
 app.use("/api/v1/study-drive", studyDriveRoutes);
 app.use("/api/v1/ai", aiRoutes);
 app.use("/api/v1/quiz", quizRoutes);
+app.use("/api/v1/profile", profileRoutes);
+app.use("/api/v1/timetable", timetableRoutes);
 export default app;
 

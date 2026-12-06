@@ -5,6 +5,7 @@ import {
     login,
     refreshAccessToken,
     logout,
+    changePassword,
     getMe
 } from "../controllers/auth.controller.js";
 
@@ -14,6 +15,7 @@ const router = express.Router();
 router.post("/register", register);
 router.post("/login", login);
 router.post("/refresh", refreshAccessToken);
-router.post("/logout", logout);
+router.patch("/change-password", protect, changePassword);
+router.post("/logout", protect,logout);
 router.get("/me", protect, getMe);
 export default router;

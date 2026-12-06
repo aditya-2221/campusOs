@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef } from "react";
-import { useSelector } from "react-redux";
+import { useSelector, useDispatch } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 
 import MarksTab from "../components/MarksTab";
@@ -13,9 +13,76 @@ import {
     updateAttendanceTarget
 } from "../services/attendanceService";
 
+import { getGradeSheets } from "../services/gradeSheetService";
 
+import TimetableReviewModal from "../components/TimetableReviewModal";
+
+import {
+    uploadTimetable,
+    saveTimetableEntries,
+    getTodayClasses,
+    getMyTimetable
+} from "../services/timetableService";
+
+import { Search } from "lucide-react";
+
+import api from "../services/api";
+import { clearAuth } from "../features/auth/authSlice.js";
 
 const SEMESTERS = ["Monsoon", "Winter", "Summer"];
+
+/* ---------- CGPA helpers (same logic as GradesTab) ---------- */
+
+const GRADE_POINTS = {
+    "A+": 10,
+    A: 9,
+    "B+": 8,
+    B: 7,
+    "C+": 6,
+    C: 5,
+    D: 4,
+    F: 0
+};
+
+const SEMESTER_ORDER = {
+    Monsoon: 1,
+    Winter: 2,
+    Summer: 3
+};
+
+const academicYearStart = (value = "") =>
+    Number(String(value).match(/20\d{2}/)?.[0] || 0);
+
+const semesterPosition = (year, semester) =>
+    academicYearStart(year) * 10 +
+    (SEMESTER_ORDER[semester] || 0);
+
+const formatGpa = (value) =>
+    Number.isFinite(value) ? value.toFixed(2) : "—";
+
+const flattenSemesters = (documents) =>
+    documents.flatMap((document) =>
+        (document.semesters || []).map((semester) => ({
+            ...semester,
+            academicYear:
+                semester.academicYear || document.academicYear
+        }))
+    );
+
+const calculateTotals = (courses) =>
+    courses.reduce(
+        (totals, course) => {
+            const credits = Number(course.credits) || 0;
+            const points = GRADE_POINTS[course.grade] ?? 0;
+
+            return {
+                credits: totals.credits + credits,
+                creditPoints:
+                    totals.creditPoints + credits * points
+            };
+        },
+        { credits: 0, creditPoints: 0 }
+    );
 
 const getCurrentAcademicYear = () => {
     const now = new Date();
@@ -109,7 +176,8 @@ const ICONS = {
     refresh: "M20 11a8 8 0 00-14-4M4 4v4h4M4 13a8 8 0 0014 4M20 20v-4h-4",
     bolt: "M13 2L4 14h7l-1 8 9-12h-7z",
     user: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0",
-    upload: "M12 16V4M7 9l5-5 5 5M4 20h16"
+    upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+    logout: "M9 21H5V3h4M16 17l5-5-5-5M21 12H9"
 };
 
 const Icon = ({ name, size = 18 }) => (
@@ -192,6 +260,147 @@ const CampusArt = () => (
     </svg>
 );
 
+/* =====================================================
+   Attendance-tab presentation helpers (prefix at-)
+   ===================================================== */
+
+const AT_MIN = 75;
+
+// Animated count-up. Respects prefers-reduced-motion.
+const useCountUp = (target, duration = 900) => {
+    const safeTarget = Number(target) || 0;
+    const [value, setValue] = useState(0);
+
+    useEffect(() => {
+        const reduce =
+            typeof window !== "undefined" &&
+            typeof window.matchMedia === "function" &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (reduce) {
+            setValue(safeTarget);
+            return undefined;
+        }
+
+        let frame;
+        const start = performance.now();
+
+        const tick = (now) => {
+            const progress = Math.min(1, (now - start) / duration);
+            const eased = 1 - Math.pow(1 - progress, 3);
+
+            setValue(progress >= 1 ? safeTarget : safeTarget * eased);
+
+            if (progress < 1) frame = requestAnimationFrame(tick);
+        };
+
+        frame = requestAnimationFrame(tick);
+
+        return () => cancelAnimationFrame(frame);
+    }, [safeTarget, duration]);
+
+    return Number(value.toFixed(2));
+};
+
+const getAttendanceBreakdown = (courses = []) =>
+    courses.reduce(
+        (acc, course) => {
+            acc[toneFor(course.percentage)] += 1;
+            return acc;
+        },
+        { good: 0, ok: 0, low: 0 }
+    );
+
+// Derived from the course's own present / total counts.
+const getBunkInfo = (course) => {
+    const present = Number(course.present) || 0;
+    const total = Number(course.totalClasses) || 0;
+
+    if (!total) return null;
+
+    if (present * 100 >= AT_MIN * total) {
+        return {
+            kind: "skip",
+            count: Math.max(
+                0,
+                Math.floor((present * 100 - AT_MIN * total) / AT_MIN)
+            )
+        };
+    }
+
+    return {
+        kind: "need",
+        count: Math.max(
+            0,
+            Math.ceil((AT_MIN * total - present * 100) / (100 - AT_MIN))
+        )
+    };
+};
+
+const AT_STATUS = {
+    good: {
+        title: "Safe zone",
+        text: "You're comfortably above 80%. Keep the streak going."
+    },
+    ok: {
+        title: "Keep an eye on it",
+        text: "Between 75% and 80% - a few absences could push you into shortage."
+    },
+    low: {
+        title: "Attendance shortage",
+        text: "Below the 75% minimum. Prioritise the courses flagged below."
+    }
+};
+
+const AtPct = ({ value, className }) => {
+    const shown = useCountUp(value, 900);
+
+    return <span className={className}>{shown}%</span>;
+};
+
+const AtGauge = ({ value, tone }) => {
+    const radius = 30;
+    const circumference = 2 * Math.PI * radius;
+    const offset = circumference * (1 - clampPct(value) / 100);
+
+    return (
+        <svg className={`at-gauge at-g-${tone}`} viewBox="0 0 72 72" aria-hidden="true">
+            <circle className="at-g-track" cx="36" cy="36" r={radius} />
+            <circle
+                className="at-g-val"
+                cx="36"
+                cy="36"
+                r={radius}
+                strokeDasharray={circumference}
+                strokeDashoffset={offset}
+                style={{ "--at-circ": circumference }}
+            />
+        </svg>
+    );
+};
+
+const AtStat = ({ label, value, tone, suffix, sub, delay = 0 }) => {
+    const shown = useCountUp(value, 900);
+
+    return (
+        <div className="stat spot at-stat" style={{ animationDelay: `${delay}ms` }}>
+            <span className="stat-label">{label}</span>
+            <span className={`stat-value ${tone || ""}`}>
+                {shown}
+                {suffix && <small>{suffix}</small>}
+            </span>
+            {sub && <small className="stat-sub">{sub}</small>}
+        </div>
+    );
+};
+
+const AT_FILTERS = [
+    { id: "all", label: "All" },
+    { id: "good", label: "Safe" },
+    { id: "ok", label: "Warning" },
+    { id: "low", label: "Shortage" }
+];
+
 const NAV_ITEMS = [
     { id: "overview", label: "Overview", icon: "home", tab: "overview" },
     { id: "attendance", label: "Attendance", icon: "calendar", tab: "attendance" },
@@ -216,6 +425,7 @@ const Dashboard = () => {
     );
 
     const navigate = useNavigate();
+    const dispatch = useDispatch();
     const { tab } = useParams();
     const activeTab = VALID_DASHBOARD_TABS.includes(tab) ? tab : "overview";
 
@@ -236,6 +446,43 @@ const Dashboard = () => {
 
     const [attendance, setAttendance] = useState([]);
 
+    const [searchQuery, setSearchQuery] = useState("");
+
+    // UI-only: attendance list filter.
+    const [attFilter, setAttFilter] = useState("all");
+
+    const handleSearch = (e) => {
+        e.preventDefault();
+
+        const query = searchQuery.trim();
+
+        if (!query) return;
+
+        navigate(`/discover?search=${encodeURIComponent(query)}`);
+    };
+
+    const [loggingOut, setLoggingOut] = useState(false);
+
+    // Same logout flow as Settings.jsx.
+    const handleLogout = async () => {
+        try {
+            setLoggingOut(true);
+            setUserMenuOpen(false);
+
+            await api.post("/auth/logout");
+
+            dispatch(clearAuth());
+            navigate("/login", { replace: true });
+        } catch (err) {
+            setError(
+                err.response?.data?.message ||
+                "Logout failed. Please try again."
+            );
+        } finally {
+            setLoggingOut(false);
+        }
+    };
+
     // Structure:
     // {
     //   Monsoon: { NECC202: 80 },
@@ -250,12 +497,118 @@ const Dashboard = () => {
 
     const [selectedSemester, setSelectedSemester] = useState("Monsoon");
 
+    // Saved grade sheets (used for the current CGPA stat).
+    const [gradeSheets, setGradeSheets] = useState([]);
+
     const [loading, setLoading] = useState(true);
     const [syncing, setSyncing] = useState(false);
 
     const [error, setError] = useState("");
     const [message, setMessage] = useState("");
 
+    const [todayClasses, setTodayClasses] = useState([]);
+    const [timetablePreview, setTimetablePreview] = useState([]);
+    const [timetableUploaded, setTimetableUploaded] = useState(false);
+
+    const [timetableUploading, setTimetableUploading] = useState(false);
+    const [timetableSaving, setTimetableSaving] = useState(false);
+    const [showTimetableModal, setShowTimetableModal] = useState(false);
+
+    const timetableFileRef = useRef(null);
+    const loadTimetable = async () => {
+        try {
+            const [todayResponse, timetableResponse] = await Promise.all([
+                getTodayClasses(),
+                getMyTimetable()
+            ]);
+
+            setTodayClasses(todayResponse.classes || []);
+
+            setTimetableUploaded(
+                Boolean(timetableResponse.timetable?.originalFile?.url)
+            );
+        } catch (err) {
+            console.error("Failed to load timetable:", err);
+        }
+    };
+
+    useEffect(() => {
+        loadTimetable();
+    }, []);
+
+
+    const handleTimetableUpload = async (event) => {
+        const input = event.target;
+        const file = input.files?.[0];
+
+        if (!file) return;
+
+        const allowedTypes = [
+            "application/pdf",
+            "image/jpeg",
+            "image/png"
+        ];
+
+        if (!allowedTypes.includes(file.type)) {
+            setError("Please upload a PDF, JPG or PNG file.");
+            input.value = "";
+            return;
+        }
+
+        if (file.size > 10 * 1024 * 1024) {
+            setError("File size must be less than 10 MB.");
+            input.value = "";
+            return;
+        }
+
+        try {
+            setTimetableUploading(true);
+            setError("");
+            setMessage("");
+            setTimetablePreview([]);
+
+            const response = await uploadTimetable(file);
+
+            setTimetablePreview(response.preview);
+            setShowTimetableModal(true);
+
+        } catch (err) {
+            console.error("Timetable upload failed:", err);
+
+            setError(
+                err.response?.data?.message ||
+                "Failed to process timetable."
+            );
+        } finally {
+            setTimetableUploading(false);
+            input.value = "";
+        }
+    };
+
+
+    const handleSaveTimetable = async (editedEntries) => {
+        try {
+            setTimetableSaving(true);
+
+            await saveTimetableEntries(editedEntries);
+
+            setShowTimetableModal(false);
+            setTimetablePreview([]);
+
+            setMessage("Timetable saved successfully!");
+
+            await loadTimetable();
+        } catch (err) {
+            console.error("Failed to save timetable:", err);
+
+            setError(
+                err.response?.data?.message ||
+                "Failed to save timetable."
+            );
+        } finally {
+            setTimetableSaving(false);
+        }
+    };
     // Automatically dismiss the successful sync banner after 4 seconds.
     useEffect(() => {
         if (!message) return undefined;
@@ -366,6 +719,27 @@ const Dashboard = () => {
 
     useEffect(() => {
         loadAttendance();
+    }, []);
+
+    // Load saved grade sheets for the CGPA stat.
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadGrades = async () => {
+            try {
+                const sheets = await getGradeSheets();
+
+                if (!cancelled) setGradeSheets(sheets);
+            } catch {
+                // CGPA simply shows "—" if grades are unavailable.
+            }
+        };
+
+        loadGrades();
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     // Sync attendance from ARK.
@@ -572,6 +946,43 @@ const Dashboard = () => {
         };
     }, [currentSemester, courseTargets]);
 
+    // Completed semesters before the selected (ongoing) semester.
+    const cgpaStats = useMemo(() => {
+        const targetPosition = semesterPosition(
+            academicYear,
+            selectedSemester
+        );
+
+        const completedCourses = flattenSemesters(gradeSheets)
+            .filter(
+                (semester) =>
+                    semesterPosition(
+                        semester.academicYear,
+                        semester.semester
+                    ) < targetPosition
+            )
+            .flatMap((semester) => semester.courses || []);
+
+        const totals = calculateTotals(completedCourses);
+
+        return {
+            cgpa: totals.credits
+                ? totals.creditPoints / totals.credits
+                : null,
+            credits: totals.credits
+        };
+    }, [gradeSheets, academicYear, selectedSemester]);
+
+    // Theory / laboratory split for the selected semester.
+    const courseTypeCounts = useMemo(() => {
+        const courses = currentSemester?.courses || [];
+        const labs = courses.filter(
+            (course) => getExpectedClasses(course) === 14
+        ).length;
+
+        return { theory: courses.length - labs, labs };
+    }, [currentSemester]);
+
     /* ---------- derived UI values ---------- */
 
     const ready =
@@ -686,13 +1097,10 @@ const Dashboard = () => {
 
                         <div className="nav-divider" />
 
-                        {/* TODO: route to settings */}
                         <button
                             type="button"
-                            className="nav-item is-soon"
-                            aria-disabled="true"
-                            tabIndex={-1}
-                            title="Coming soon"
+                            className="nav-item"
+                            onClick={() => navigate("/settings")}
                         >
                             <Icon name="gear" />
                             <span>Settings</span>
@@ -712,6 +1120,19 @@ const Dashboard = () => {
                     <div className="topbar">
                         <div className="topbar-spacer" />
 
+                        <form onSubmit={handleSearch} className="navbar-search">
+                            <input
+                                type="text"
+                                placeholder="Search students..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                            />
+
+                            <button type="submit">
+                                <Search size={18} />
+                            </button>
+                        </form>
+
                         <div className="sem-pill">
                             <Icon name="calendar" size={16} />
                             <span>
@@ -720,7 +1141,7 @@ const Dashboard = () => {
                         </div>
 
                         {/* TODO: notifications */}
-                        <button
+                        {/* <button
                             type="button"
                             className="bell"
                             aria-disabled="true"
@@ -729,7 +1150,7 @@ const Dashboard = () => {
                         >
                             <Icon name="bell" />
                             <span className="bell-dot" />
-                        </button>
+                        </button> */}
 
                         <div className="user-wrap" ref={userMenuRef}>
                             <button
@@ -740,7 +1161,15 @@ const Dashboard = () => {
                                 aria-expanded={userMenuOpen}
                             >
                                 <span className="avatar">
-                                    {getInitials(user?.fullName)}
+                                    {user?.profilePicture ? (
+                                        <img
+                                            src={user.profilePicture}
+                                            alt={user.fullName}
+                                            className="navbar-avatar-img"
+                                        />
+                                    ) : (
+                                        getInitials(user?.fullName)
+                                    )}
                                 </span>
                                 <span className="user-text">
                                     <span className="user-name">
@@ -757,26 +1186,31 @@ const Dashboard = () => {
 
                             {userMenuOpen && (
                                 <div className="user-menu" role="menu">
-                                    {/* TODO: route to profile */}
                                     <button
                                         type="button"
                                         role="menuitem"
                                         className="menu-item"
-                                        onClick={() => setUserMenuOpen(false)}
+                                        onClick={() => {
+                                            setUserMenuOpen(false);
+                                            navigate("/profile");
+                                        }}
                                     >
                                         <Icon name="user" size={16} />
                                         Profile
                                     </button>
 
-                                    {/* TODO: route to settings */}
                                     <button
                                         type="button"
                                         role="menuitem"
                                         className="menu-item"
-                                        onClick={() => setUserMenuOpen(false)}
+                                        onClick={() => {
+                                            setUserMenuOpen(false);
+                                            handleLogout();
+                                        }}
+                                        disabled={loggingOut}
                                     >
-                                        <Icon name="gear" size={16} />
-                                        Settings
+                                        <Icon name="logout" size={16} />
+                                        {loggingOut ? "Logging out..." : "Logout"}
                                     </button>
                                 </div>
                             )}
@@ -837,8 +1271,9 @@ const Dashboard = () => {
                         </header>
 
                         {message && (
-                            <div className="note-banner" role="status">
-                                <span>✓</span> {message}
+                            <div className="at-toast" role="status" key={message}>
+                                <span className="at-toast-ic">✓</span>
+                                <span>{message}</span>
                             </div>
                         )}
 
@@ -883,6 +1318,36 @@ const Dashboard = () => {
                                                     style={{ animationDelay: "70ms" }}
                                                 >
                                                     <span className="stat-label">
+                                                        Current CGPA:
+                                                    </span>
+                                                    <span className="stat-value tone-cyan">
+                                                        {formatGpa(cgpaStats.cgpa)}
+                                                    </span>
+                                                    <small className="stat-sub">
+                                                        {cgpaStats.credits} credits completed
+                                                    </small>
+                                                </div>
+
+                                                <div
+                                                    className="stat spot"
+                                                    style={{ animationDelay: "105ms" }}
+                                                >
+                                                    <span className="stat-label">
+                                                        Total Subjects:
+                                                    </span>
+                                                    <span className="stat-value tone-violet">
+                                                        {summary.totalCourses}
+                                                    </span>
+                                                    <small className="stat-sub">
+                                                        {courseTypeCounts.theory} Theory · {courseTypeCounts.labs} Lab
+                                                    </small>
+                                                </div>
+
+                                                <div
+                                                    className="stat spot"
+                                                    style={{ animationDelay: "140ms" }}
+                                                >
+                                                    <span className="stat-label">
                                                         Classes Attended:
                                                     </span>
                                                     <span className="stat-value tone-cyan">
@@ -893,25 +1358,13 @@ const Dashboard = () => {
 
                                                 <div
                                                     className="stat spot"
-                                                    style={{ animationDelay: "140ms" }}
+                                                    style={{ animationDelay: "175ms" }}
                                                 >
                                                     <span className="stat-label">
                                                         Classes Absent:
                                                     </span>
                                                     <span className="stat-value tone-rose">
                                                         {summary.absent}
-                                                    </span>
-                                                </div>
-
-                                                <div
-                                                    className="stat spot"
-                                                    style={{ animationDelay: "210ms" }}
-                                                >
-                                                    <span className="stat-label">
-                                                        Total Courses:
-                                                    </span>
-                                                    <span className="stat-value tone-violet">
-                                                        {summary.totalCourses}
                                                     </span>
                                                 </div>
 
@@ -1006,45 +1459,9 @@ const Dashboard = () => {
                                     </section>
                                 </div>
 
+                                
+
                                 <div className="ov-side">
-                                    {/* Today's schedule — placeholder until timetable upload is built */}
-                                    <section
-                                        className="panel spot"
-                                        style={{ animationDelay: "160ms" }}
-                                    >
-                                        <div className="panel-head">
-                                            <h3 className="panel-title">
-                                                <Icon name="calendar" size={17} />
-                                                Today&apos;s Schedule
-                                            </h3>
-                                            <span className="panel-tag">{todayLabel}</span>
-                                        </div>
-
-                                        <div className="panel-body">
-                                            <div className="dropzone" aria-disabled="true">
-                                                <span className="dropzone-icon">
-                                                    <Icon name="upload" size={22} />
-                                                </span>
-                                                <p className="dropzone-title">
-                                                    Upload your weekly schedule
-                                                </p>
-                                                <p className="dropzone-text">
-                                                    Add your timetable once and
-                                                    today&apos;s classes will show up here
-                                                    automatically.
-                                                </p>
-                                                {/* TODO: wire up timetable upload */}
-                                                <button
-                                                    type="button"
-                                                    className="ghost-btn"
-                                                    disabled
-                                                >
-                                                    Upload timetable (coming soon)
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </section>
-
                                     {/* Quick actions */}
                                     <section
                                         className="panel spot"
@@ -1102,9 +1519,106 @@ const Dashboard = () => {
                                             </button>
                                         </div>
                                     </section>
+                                    {/* Today's schedule — placeholder until timetable upload is built */}
+                                    <section
+                                        className="panel spot"
+                                        style={{ animationDelay: "160ms" }}
+                                    >
+                                        <div className="panel-head">
+                                            <h3 className="panel-title">
+                                                <Icon name="calendar" size={17} />
+                                                Today&apos;s Schedule
+                                            </h3>
+                                            <span className="panel-tag">{todayLabel}</span>
+                                        </div>
+
+                                        <div className="panel-body">
+                                            {!timetableUploaded && timetablePreview.length === 0 && (
+                                                <div className="dropzone">
+                                                    <span className="dropzone-icon">
+                                                        <Icon name="upload" size={22} />
+                                                    </span>
+
+                                                    <p className="dropzone-title">
+                                                        Upload your weekly schedule
+                                                    </p>
+
+                                                    <p className="dropzone-text">
+                                                        Add your timetable once and today's classes
+                                                        will show up here automatically.
+                                                    </p>
+
+                                                    <button
+                                                        type="button"
+                                                        className="ghost-btn"
+                                                        onClick={() => timetableFileRef.current?.click()}
+                                                        disabled={timetableUploading}
+                                                    >
+                                                        {timetableUploading
+                                                            ? "Extracting timetable..."
+                                                            : "Upload timetable"}
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            {timetableUploading && (
+                                                <div className="loading-line">
+                                                    <span className="spinner" />
+                                                    Gemini is reading your timetable...
+                                                </div>
+                                            )}
+
+                                            {timetableUploaded && timetablePreview.length === 0 && (
+                                                <>
+                                                    {todayClasses.length > 0 ? (
+                                                        todayClasses.map((item) => (
+                                                            <div className="course-row schedule-row" key={item._id}>
+                                                                <span className="row-course">
+                                                                    <b>{item.subject}</b>
+                                                                    <br />
+                                                                    {item.room || "Room not specified"}
+                                                                </span>
+
+                                                                <span className="row-classes">
+                                                                    {item.startTime} - {item.endTime}
+                                                                </span>
+                                                            </div>
+                                                        ))
+                                                    ) : (
+                                                        <p className="state-text">
+                                                            No classes scheduled for today.
+                                                        </p>
+                                                    )}
+
+                                                    <button
+                                                        type="button"
+                                                        className="ghost-btn"
+                                                        onClick={() => timetableFileRef.current?.click()}
+                                                        disabled={timetableUploading}
+                                                    >
+                                                        Replace timetable
+                                                    </button>
+                                                </>
+                                            )}
+
+                                            {/* Keep only ONE file input */}
+                                            <input
+                                                ref={timetableFileRef}
+                                                type="file"
+                                                accept=".pdf,.jpg,.jpeg,.png"
+                                                hidden
+                                                onChange={handleTimetableUpload}
+                                            />
+                                        </div>
+
+
+                                    </section>
+
+                                    
                                 </div>
                             </div>
                         )}
+
 
                         {/* ================= ATTENDANCE TAB ================= */}
                         {activeTab === "attendance" && (
@@ -1171,269 +1685,374 @@ const Dashboard = () => {
 
                                 {!ready && dataState}
 
-                                {ready && (
-                                    <>
-                                        <h3 className="sub-title">
-                                            Course-wise Attendance
-                                        </h3>
+                                {ready && (() => {
+                                    const semesterCourses = currentSemester.courses;
+                                    const breakdown = getAttendanceBreakdown(semesterCourses);
+                                    const visibleCourses = semesterCourses.filter(
+                                        (course) =>
+                                            attFilter === "all" ||
+                                            toneFor(course.percentage) === attFilter
+                                    );
 
-                                        <div className="att-list">
-                                            {currentSemester.courses.map(
-                                                (course, index) => {
-                                                    const target =
-                                                        getCourseTarget(
-                                                            currentSemester.semester,
-                                                            course.courseCode
+                                    return (
+                                        <>
+                                            <div className="at-quick">
+                                                <AtStat
+                                                    label="Overall Attendance"
+                                                    value={summary.percentage}
+                                                    suffix="%"
+                                                    tone={`tone-${toneFor(summary.percentage)}`}
+                                                    delay={0}
+                                                />
+                                                <AtStat
+                                                    label="Classes Attended"
+                                                    value={summary.present}
+                                                    suffix={` / ${summary.totalClasses}`}
+                                                    tone="tone-cyan"
+                                                    delay={70}
+                                                />
+                                                <AtStat
+                                                    label="Classes Absent"
+                                                    value={summary.absent}
+                                                    tone="tone-rose"
+                                                    delay={140}
+                                                />
+                                                <AtStat
+                                                    label="Courses in Shortage"
+                                                    value={breakdown.low}
+                                                    tone={breakdown.low ? "tone-rose" : "tone-green"}
+                                                    sub={`of ${semesterCourses.length} courses`}
+                                                    delay={210}
+                                                />
+                                            </div>
+
+                                            <div className="at-toolbar">
+                                                <h3 className="sub-title">
+                                                    Course-wise Attendance
+                                                </h3>
+
+                                                <div className="at-filters" role="group" aria-label="Filter courses by status">
+                                                    {AT_FILTERS.map((filter) => {
+                                                        const count =
+                                                            filter.id === "all"
+                                                                ? semesterCourses.length
+                                                                : breakdown[filter.id];
+
+                                                        return (
+                                                            <button
+                                                                key={filter.id}
+                                                                type="button"
+                                                                className={`at-filter at-filter-${filter.id} ${attFilter === filter.id ? "is-on" : ""}`}
+                                                                onClick={() => setAttFilter(filter.id)}
+                                                                aria-pressed={attFilter === filter.id}
+                                                            >
+                                                                {filter.label}
+                                                                <span className="at-filter-count">{count}</span>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+
+                                            {visibleCourses.length === 0 && (
+                                                <p className="state-text">
+                                                    No courses in this category.
+                                                </p>
+                                            )}
+
+                                            <div className="att-list">
+                                                {visibleCourses.map(
+                                                    (course, index) => {
+                                                        const target =
+                                                            getCourseTarget(
+                                                                currentSemester.semester,
+                                                                course.courseCode
+                                                            );
+
+                                                        const key =
+                                                            `${currentSemester.semester}-${course.courseCode}`;
+
+                                                        const saveStatus =
+                                                            targetSaveStatus[key];
+
+                                                        const validTarget =
+                                                            target !== "" &&
+                                                            Number.isFinite(
+                                                                Number(target)
+                                                            ) &&
+                                                            Number(target) >= 0 &&
+                                                            Number(target) <= 100;
+
+                                                        const analysis =
+                                                            validTarget
+                                                                ? getTargetAnalysis(
+                                                                    course,
+                                                                    Number(target)
+                                                                )
+                                                                : null;
+
+                                                        const isLaboratory =
+                                                            getExpectedClasses(
+                                                                course
+                                                            ) === 14;
+
+                                                        const tone = toneFor(
+                                                            course.percentage
                                                         );
 
-                                                    const key =
-                                                        `${currentSemester.semester}-${course.courseCode}`;
+                                                        const bunk = getBunkInfo(course);
 
-                                                    const saveStatus =
-                                                        targetSaveStatus[key];
+                                                        return (
+                                                            <article
+                                                                key={course.courseCode}
+                                                                className={`at-card spot at-edge-${tone}`}
+                                                                style={{
+                                                                    animationDelay: `${index * 70}ms`
+                                                                }}
+                                                            >
+                                                                {/* col 1: identity + gauge */}
+                                                                <div className="at-id">
+                                                                    <div className="at-gauge-wrap">
+                                                                        <AtGauge value={course.percentage} tone={tone} />
+                                                                        <AtPct
+                                                                            value={course.percentage}
+                                                                            className={`at-gauge-pct tone-${tone}`}
+                                                                        />
+                                                                    </div>
 
-                                                    const validTarget =
-                                                        target !== "" &&
-                                                        Number.isFinite(
-                                                            Number(target)
-                                                        ) &&
-                                                        Number(target) >= 0 &&
-                                                        Number(target) <= 100;
+                                                                    <div className="at-id-text">
+                                                                        <h4 className="course-name">
+                                                                            <span className="course-code">
+                                                                                {course.courseCode}
+                                                                            </span>
+                                                                            {" - "}
+                                                                            {course.courseName}
+                                                                        </h4>
 
-                                                    const analysis =
-                                                        validTarget
-                                                            ? getTargetAnalysis(
-                                                                course,
-                                                                Number(target)
-                                                            )
-                                                            : null;
+                                                                        <p className="meta-line">
+                                                                            Course Type:{" "}
+                                                                            <span
+                                                                                className={`type-pill ${isLaboratory ? "pill-lab" : "pill-theory"
+                                                                                    }`}
+                                                                            >
+                                                                                {isLaboratory
+                                                                                    ? "Laboratory"
+                                                                                    : "Theory"}
+                                                                            </span>
+                                                                        </p>
 
-                                                    const isLaboratory =
-                                                        getExpectedClasses(
-                                                            course
-                                                        ) === 14;
+                                                                        <span className={`status-pill pill-${tone}`}>
+                                                                            {TONE_LABEL[tone]}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
 
-                                                    const tone = toneFor(
-                                                        course.percentage
-                                                    );
-
-                                                    return (
-                                                        <article
-                                                            key={course.courseCode}
-                                                            className="att-card spot"
-                                                            style={{
-                                                                animationDelay: `${index * 70}ms`
-                                                            }}
-                                                        >
-                                                            {/* col 1: identity */}
-                                                            <div className="att-id">
-                                                                <h4 className="course-name">
-                                                                    <span className="course-code">
-                                                                        {course.courseCode}
-                                                                    </span>
-                                                                    {" - "}
-                                                                    {course.courseName}
-                                                                </h4>
-
-                                                                <p className="meta-line">
-                                                                    Course Type:{" "}
-                                                                    <span
-                                                                        className={`type-pill ${isLaboratory ? "pill-lab" : "pill-theory"
-                                                                            }`}
-                                                                    >
-                                                                        {isLaboratory
-                                                                            ? "Laboratory"
-                                                                            : "Theory"}
-                                                                    </span>
-                                                                </p>
-                                                            </div>
-
-                                                            {/* col 2: attendance */}
-                                                            <div className="att-stats">
-                                                                <div className="att-pct-row">
+                                                                {/* col 2: progress */}
+                                                                <div className="at-stats">
                                                                     <span className="mini-label">
                                                                         Current Attendance:
                                                                     </span>
-                                                                    <span className={`pct tone-${tone}`}>
-                                                                        {course.percentage}%
-                                                                    </span>
-                                                                </div>
 
-                                                                <div
-                                                                    className="bar"
-                                                                    role="progressbar"
-                                                                    aria-valuenow={clampPct(course.percentage)}
-                                                                    aria-valuemin={0}
-                                                                    aria-valuemax={100}
-                                                                >
                                                                     <div
-                                                                        className={`bar-fill fill-${tone}`}
-                                                                        style={{
-                                                                            width: `${clampPct(course.percentage)}%`
-                                                                        }}
-                                                                    />
-                                                                    {validTarget && (
-                                                                        <div
-                                                                            className="bar-target"
-                                                                            style={{
-                                                                                left: `${clampPct(target)}%`
-                                                                            }}
-                                                                        />
-                                                                    )}
-                                                                </div>
-
-                                                                <div className="counts">
-                                                                    <p>
-                                                                        Present:{" "}
-                                                                        <b className="tone-cyan">
-                                                                            {course.present} /{" "}
-                                                                            {course.totalClasses}
-                                                                        </b>
-                                                                    </p>
-
-                                                                    <p>
-                                                                        Absent:{" "}
-                                                                        <b className="tone-rose">
-                                                                            {course.absent}
-                                                                        </b>
-                                                                    </p>
-                                                                </div>
-                                                            </div>
-
-                                                            {/* col 3: target + analysis */}
-                                                            <div className="att-target">
-                                                                <div className="target-row">
-                                                                    <label
-                                                                        htmlFor={`target-${key}`}
-                                                                        className="field-label"
+                                                                        className="bar at-bar"
+                                                                        role="progressbar"
+                                                                        aria-valuenow={clampPct(course.percentage)}
+                                                                        aria-valuemin={0}
+                                                                        aria-valuemax={100}
                                                                     >
-                                                                        Target
-                                                                        Attendance (%)
-                                                                    </label>
-
-                                                                    <div className="target-input-wrapper">
-                                                                        <input
-                                                                            id={`target-${key}`}
-                                                                            className="field-input target-input"
-                                                                            type="number"
-                                                                            min="0"
-                                                                            max="100"
-                                                                            step="1"
-                                                                            value={target}
-                                                                            onChange={(event) => {
-                                                                                const value = event.target.value;
-
-                                                                                if (value === "") {
-                                                                                    updateCourseTarget(
-                                                                                        currentSemester.semester,
-                                                                                        course.courseCode,
-                                                                                        ""
-                                                                                    );
-                                                                                } else if (
-                                                                                    Number(value) >= 0 &&
-                                                                                    Number(value) <= 100
-                                                                                ) {
-                                                                                    updateCourseTarget(
-                                                                                        currentSemester.semester,
-                                                                                        course.courseCode,
-                                                                                        Number(value)
-                                                                                    );
-                                                                                }
+                                                                        <div
+                                                                            className={`bar-fill fill-${tone}`}
+                                                                            style={{
+                                                                                width: `${clampPct(course.percentage)}%`
                                                                             }}
-                                                                            onBlur={() =>
-                                                                                saveCourseTarget(
-                                                                                    currentSemester.semester,
-                                                                                    course.courseCode
-                                                                                )
-                                                                            }
-                                                                            placeholder="Enter target %"
                                                                         />
-
-
+                                                                        <div
+                                                                            className="at-bar-min"
+                                                                            style={{ left: `${AT_MIN}%` }}
+                                                                            title="75% minimum"
+                                                                        />
+                                                                        {validTarget && (
+                                                                            <div
+                                                                                className="bar-target"
+                                                                                style={{
+                                                                                    left: `${clampPct(target)}%`
+                                                                                }}
+                                                                                title="Your target"
+                                                                            />
+                                                                        )}
                                                                     </div>
 
-                                                                    <span className="save-line" aria-live="polite">
-                                                                        {saveStatus === "unsaved" && (
-                                                                            <span className="s-unsaved">Unsaved changes</span>
+                                                                    <div className="at-bar-legend">
+                                                                        <span><i className="at-key-min" /> 75% minimum</span>
+                                                                        {validTarget && (
+                                                                            <span><i className="at-key-target" /> your target</span>
                                                                         )}
+                                                                    </div>
 
-                                                                        {saveStatus === "saving" && (
-                                                                            <span className="s-saving">Saving...</span>
-                                                                        )}
+                                                                    <div className="counts">
+                                                                        <p>
+                                                                            Present:{" "}
+                                                                            <b className="tone-cyan">
+                                                                                {course.present} /{" "}
+                                                                                {course.totalClasses}
+                                                                            </b>
+                                                                        </p>
 
-                                                                        {saveStatus === "saved" && (
-                                                                            <span className="s-saved">✓ Saved</span>
-                                                                        )}
+                                                                        <p>
+                                                                            Absent:{" "}
+                                                                            <b className="tone-rose">
+                                                                                {course.absent}
+                                                                            </b>
+                                                                        </p>
+                                                                    </div>
 
-                                                                        {saveStatus === "error" && (
-                                                                            <span className="s-error">Save failed. Click outside to retry.</span>
-                                                                        )}
-                                                                    </span>
+                                                                    {bunk && (
+                                                                        <span
+                                                                            className={`at-bunk ${bunk.kind === "skip"
+                                                                                ? bunk.count === 0
+                                                                                    ? "is-edge"
+                                                                                    : "is-skip"
+                                                                                : "is-need"
+                                                                                }`}
+                                                                        >
+                                                                            {bunk.kind === "skip"
+                                                                                ? bunk.count === 0
+                                                                                    ? "Right on the 75% edge - don't miss the next one"
+                                                                                    : `Can miss ${bunk.count} more and stay above 75%`
+                                                                                : `Attend next ${bunk.count} in a row to reach 75%`}
+                                                                        </span>
+                                                                    )}
                                                                 </div>
 
-                                                                {validTarget &&
-                                                                    analysis && (
-                                                                        <div className="analysis">
-                                                                            <div className="analysis-row">
-                                                                                <span>
-                                                                                    Expected
-                                                                                    Classes:{" "}
-                                                                                    <b>{analysis.totalExpected}</b>
-                                                                                </span>
+                                                                {/* col 3: target + analysis */}
+                                                                <div className="at-target">
+                                                                    <div className="target-row">
+                                                                        <label
+                                                                            htmlFor={`target-${key}`}
+                                                                            className="field-label"
+                                                                        >
+                                                                            Target
+                                                                            Attendance (%)
+                                                                        </label>
 
-                                                                                <span>
-                                                                                    Remaining
-                                                                                    Classes:{" "}
-                                                                                    <b>{analysis.remainingClasses}</b>
-                                                                                </span>
+                                                                        <div className="target-input-wrapper">
+                                                                            <input
+                                                                                id={`target-${key}`}
+                                                                                className="field-input target-input"
+                                                                                type="number"
+                                                                                min="0"
+                                                                                max="100"
+                                                                                step="1"
+                                                                                value={target}
+                                                                                onChange={(event) => {
+                                                                                    const value = event.target.value;
 
-                                                                                <span>
-                                                                                    Maximum
-                                                                                    Achievable
-                                                                                    Attendance:{" "}
-                                                                                    <b>{analysis.maximumAttendance}%</b>
-                                                                                </span>
-                                                                            </div>
-
-                                                                            {analysis.possible ? (
-                                                                                <p className="verdict verdict-ok">
-                                                                                    Attend{" "}
-                                                                                    {analysis.classesNeeded}{" "}
-                                                                                    more
-                                                                                    classes
-                                                                                    to reach
-                                                                                    your{" "}
-                                                                                    {target}%
-                                                                                    target.
-                                                                                </p>
-                                                                            ) : (
-                                                                                <p className="verdict verdict-bad">
-                                                                                    Not
-                                                                                    Possible
-                                                                                    to reach
-                                                                                    your{" "}
-                                                                                    {target}%
-                                                                                    target.
-                                                                                </p>
-                                                                            )}
+                                                                                    if (value === "") {
+                                                                                        updateCourseTarget(
+                                                                                            currentSemester.semester,
+                                                                                            course.courseCode,
+                                                                                            ""
+                                                                                        );
+                                                                                    } else if (
+                                                                                        Number(value) >= 0 &&
+                                                                                        Number(value) <= 100
+                                                                                    ) {
+                                                                                        updateCourseTarget(
+                                                                                            currentSemester.semester,
+                                                                                            course.courseCode,
+                                                                                            Number(value)
+                                                                                        );
+                                                                                    }
+                                                                                }}
+                                                                                onBlur={() =>
+                                                                                    saveCourseTarget(
+                                                                                        currentSemester.semester,
+                                                                                        course.courseCode
+                                                                                    )
+                                                                                }
+                                                                                placeholder="Enter target %"
+                                                                            />
                                                                         </div>
-                                                                    )}
 
-                                                                {!validTarget && (
-                                                                    <p className="verdict verdict-warn">
-                                                                        Enter a valid
-                                                                        target between
-                                                                        0 and 100.
-                                                                    </p>
-                                                                )}
-                                                            </div>
-                                                        </article>
-                                                    );
-                                                }
-                                            )}
-                                        </div>
-                                    </>
-                                )}
+                                                                        <span className="save-line" aria-live="polite">
+                                                                            {saveStatus === "unsaved" && (
+                                                                                <span className="s-unsaved">Unsaved changes</span>
+                                                                            )}
+
+                                                                            {saveStatus === "saving" && (
+                                                                                <span className="s-saving">Saving...</span>
+                                                                            )}
+
+                                                                            {saveStatus === "saved" && (
+                                                                                <span className="s-saved">✓ Saved</span>
+                                                                            )}
+
+                                                                            {saveStatus === "error" && (
+                                                                                <span className="s-error">Save failed. Click outside to retry.</span>
+                                                                            )}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    {validTarget &&
+                                                                        analysis && (
+                                                                            <div className="analysis">
+                                                                                <div className="at-chips">
+                                                                                    <span className="at-chip">
+                                                                                        Expected
+                                                                                        <b>{analysis.totalExpected}</b>
+                                                                                    </span>
+
+                                                                                    <span className="at-chip">
+                                                                                        Remaining
+                                                                                        <b>{analysis.remainingClasses}</b>
+                                                                                    </span>
+
+                                                                                    <span className="at-chip">
+                                                                                        Max achievable
+                                                                                        <b>{analysis.maximumAttendance}%</b>
+                                                                                    </span>
+                                                                                </div>
+
+                                                                                {analysis.possible ? (
+                                                                                    <p className="verdict verdict-ok">
+                                                                                        Attend{" "}
+                                                                                        {analysis.classesNeeded}{" "}
+                                                                                        more
+                                                                                        classes
+                                                                                        to reach
+                                                                                        your{" "}
+                                                                                        {target}%
+                                                                                        target.
+                                                                                    </p>
+                                                                                ) : (
+                                                                                    <p className="verdict verdict-bad">
+                                                                                        Not
+                                                                                        Possible
+                                                                                        to reach
+                                                                                        your{" "}
+                                                                                        {target}%
+                                                                                        target.
+                                                                                    </p>
+                                                                                )}
+                                                                            </div>
+                                                                        )}
+
+                                                                    {!validTarget && (
+                                                                        <p className="verdict verdict-warn">
+                                                                            Enter a valid
+                                                                            target between
+                                                                            0 and 100.
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            </article>
+                                                        );
+                                                    }
+                                                )}
+                                            </div>
+                                        </>
+                                    );
+                                })()}
                             </section>
                         )}
 
@@ -1458,7 +2077,18 @@ const Dashboard = () => {
                         )}
                     </div>
                 </div>
+
             </div>
+            <TimetableReviewModal
+                isOpen={showTimetableModal}
+                entries={timetablePreview}
+                onSave={handleSaveTimetable}
+                onCancel={() => {
+                    setShowTimetableModal(false);
+                    setTimetablePreview([]);
+                }}
+                saving={timetableSaving}
+            />
 
             <style>{`
                 .ai-assistant-panel { min-height: 420px; }
@@ -1699,7 +2329,55 @@ const Dashboard = () => {
                     -webkit-backdrop-filter: blur(18px);
                 }
 
-                .topbar-spacer { flex: 1; }
+                .topbar-spacer { display: none; }
+
+                .navbar-search {
+                    flex: 1;
+                    display: flex;
+                    align-items: center;
+                    max-width: 460px;
+                    margin-right: auto;
+                    border-radius: 12px;
+                    background: rgba(255, 255, 255, 0.04);
+                    border: 1px solid rgba(255, 255, 255, 0.09);
+                    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+                }
+
+                .navbar-search:focus-within {
+                    border-color: #7c3aed;
+                    background: rgba(124, 58, 237, 0.06);
+                    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+                }
+
+                .navbar-search input {
+                    flex: 1;
+                    min-width: 0;
+                    padding: 10px 14px;
+                    background: transparent;
+                    border: none;
+                    outline: none;
+                    color: #f1f1f3;
+                    font-family: 'Inter', 'Helvetica Neue', sans-serif;
+                    font-size: 14px;
+                }
+
+                .navbar-search input::placeholder { color: rgba(255, 255, 255, 0.35); }
+
+                .navbar-search button {
+                    display: grid;
+                    place-items: center;
+                    width: 40px;
+                    height: 40px;
+                    flex-shrink: 0;
+                    background: transparent;
+                    border: none;
+                    border-radius: 0 12px 12px 0;
+                    color: rgba(255, 255, 255, 0.6);
+                    cursor: pointer;
+                    transition: color 0.2s ease, background 0.2s ease;
+                }
+
+                .navbar-search button:hover { color: #c4b5fd; background: rgba(124, 58, 237, 0.14); }
 
                 .sem-pill {
                     position: relative;
@@ -1792,7 +2470,20 @@ const Dashboard = () => {
                     transition: background 0.15s ease, color 0.15s ease;
                 }
 
+                .menu-item:disabled { opacity: 0.6; cursor: default; }
                 .menu-item:hover { background: rgba(124, 58, 237, 0.18); color: #f5f5f7; }
+
+                .avatar {
+                    overflow: hidden;
+                }
+
+                .navbar-avatar-img {
+                    width: 100%;
+                    height: 100%;
+                    object-fit: cover;
+                    border-radius: 50%;
+                    display: block;
+                }
 
                 /* ---------- header ---------- */
                 .content { padding: 28px 32px 60px; min-width: 0; }
@@ -1896,9 +2587,11 @@ const Dashboard = () => {
                 }
                 .stat:hover { transform: translateY(-3px); border-color: rgba(167,139,250,0.28); box-shadow: 0 16px 34px -24px rgba(124,58,237,0.75); }
                 .stat:nth-child(2) { background: linear-gradient(145deg, rgba(34,211,238,0.09), transparent 75%), rgba(17,20,33,0.78); }
-                .stat:nth-child(3) { background: linear-gradient(145deg, rgba(251,113,133,0.09), transparent 75%), rgba(17,20,33,0.78); }
-                .stat:nth-child(4) { background: linear-gradient(145deg, rgba(167,139,250,0.10), transparent 75%), rgba(17,20,33,0.78); }
-                .stat:nth-child(5) { background: linear-gradient(145deg, rgba(52,211,153,0.08), transparent 75%), rgba(17,20,33,0.78); }
+                .stat:nth-child(3) { background: linear-gradient(145deg, rgba(167,139,250,0.10), transparent 75%), rgba(17,20,33,0.78); }
+                .stat:nth-child(4) { background: linear-gradient(145deg, rgba(34,211,238,0.09), transparent 75%), rgba(17,20,33,0.78); }
+                .stat:nth-child(5) { background: linear-gradient(145deg, rgba(251,113,133,0.09), transparent 75%), rgba(17,20,33,0.78); }
+                .stat:nth-child(6) { grid-column: span 2; background: linear-gradient(145deg, rgba(52,211,153,0.08), transparent 75%), rgba(17,20,33,0.78); }
+                .stat-sub { display: block; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 11.5px; color: rgba(255,255,255,0.4); }
                 .stat-main {
                     grid-column: span 2; flex-direction: row; align-items: center; justify-content: flex-start;
                     gap: 18px; min-height: 112px;
@@ -1960,6 +2653,25 @@ const Dashboard = () => {
                 .row-pct { min-width: 52px; font-weight: 700; }
                 .row-classes { color: rgba(255, 255, 255, 0.55); font-size: 13px; }
 
+                /* Today's Schedule rows */
+                .course-row.schedule-row {
+                    grid-template-columns: minmax(0, 1fr) 140px;
+                    gap: 16px;
+                }
+
+                .schedule-row .row-course {
+                    min-width: 0;
+                    white-space: normal;
+                    overflow: visible;
+                    text-overflow: unset;
+                    line-height: 1.5;
+                }
+
+                .schedule-row .row-classes {
+                    white-space: nowrap;
+                    text-align: right;
+                }
+
                 .status-pill { justify-self: start; padding: 3px 11px; border-radius: 9999px; font-size: 12px; font-weight: 600; }
                 .pill-good { color: #6ee7b7; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.3); }
                 .pill-ok { color: #fcd34d; background: rgba(251, 191, 36, 0.12); border: 1px solid rgba(251, 191, 36, 0.3); }
@@ -1978,9 +2690,22 @@ const Dashboard = () => {
                 .dropzone-text { margin: 0; max-width: 260px; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 12.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.45); }
 
                 .ghost-btn {
-                    margin-top: 8px; padding: 9px 14px; border-radius: 9px;
-                    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1);
-                    color: rgba(255, 255, 255, 0.5); font-family: inherit; font-size: 12px; cursor: not-allowed;
+                    margin-top: 8px;
+                    padding: 9px 14px;
+                    border-radius: 9px;
+                    background: rgba(124, 58, 237, 0.14);
+                    border: 1px solid rgba(124, 58, 237, 0.4);
+                    color: #c4b5fd;
+                    font-family: inherit;
+                    font-size: 12px;
+                    cursor: pointer;
+                    transition: all 0.2s ease;
+                }
+
+                .ghost-btn:hover {
+                    background: rgba(124, 58, 237, 0.25);
+                    border-color: rgba(167, 139, 250, 0.7);
+                    transform: translateY(-1px);
                 }
 
                 /* quick actions */
@@ -2393,6 +3118,109 @@ const Dashboard = () => {
                     .marks-summary-grid {
                         gap: 9px;
                     }
+                }
+
+                /* =====================================================
+                   Attendance tab (prefix at-)
+                   ===================================================== */
+                .at-toast {
+                    position: fixed; top: 22px; left: 50%; z-index: 60; transform: translateX(-50%);
+                    display: inline-flex; align-items: center; gap: 9px; max-width: calc(100% - 32px);
+                    padding: 11px 18px; border-radius: 12px;
+                    font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 13px; font-weight: 500;
+                    color: #6ee7b7; background: rgba(12, 28, 26, 0.94); border: 1px solid rgba(52, 211, 153, 0.35);
+                    backdrop-filter: blur(14px); box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.8);
+                    animation: at-toast 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+                }
+                .at-toast-ic { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: rgba(52, 211, 153, 0.18); }
+                @keyframes at-toast { from { opacity: 0; top: 4px; } to { opacity: 1; top: 22px; } }
+
+                .att-section { display: flex; flex-direction: column; gap: 4px; }
+
+                .at-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 6px 0 22px; }
+                .at-stat { min-height: 96px; }
+                @media (max-width: 860px) { .at-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+
+                /* toolbar + filters */
+                .at-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+                .at-toolbar .sub-title { margin: 0; }
+                .at-filters { display: inline-flex; gap: 6px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.08); }
+                .at-filter {
+                    display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid transparent; border-radius: 9px;
+                    background: transparent; color: rgba(255, 255, 255, 0.55); cursor: pointer;
+                    font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 12.5px; font-weight: 500;
+                    transition: all 0.2s ease;
+                }
+                .at-filter:hover { color: #f5f5f7; background: rgba(255, 255, 255, 0.05); }
+                .at-filter.is-on { color: #f5f5f7; background: linear-gradient(90deg, rgba(124, 58, 237, 0.34), rgba(37, 99, 235, 0.16)); border-color: rgba(124, 58, 237, 0.4); }
+                .at-filter-count { min-width: 20px; padding: 1px 6px; border-radius: 9999px; font-size: 11px; text-align: center; color: #c4b5fd; background: rgba(124, 58, 237, 0.18); }
+
+                /* course card */
+                .at-card {
+                    display: grid;
+                    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.15fr) minmax(0, 1.6fr);
+                    gap: 28px; align-items: center; padding: 20px 24px 20px 28px;
+                }
+                .at-card > * { position: relative; z-index: 1; }
+                .at-card > .at-id, .at-card > .at-stats, .at-card > .at-target { min-width: 0; }
+                .at-card::after { z-index: 0; }
+                .at-edge-good { box-shadow: inset 3px 0 0 #34d399, 0 24px 50px -24px rgba(0, 0, 0, 0.7); }
+                .at-edge-ok { box-shadow: inset 3px 0 0 #fbbf24, 0 24px 50px -24px rgba(0, 0, 0, 0.7); }
+                .at-edge-low { box-shadow: inset 3px 0 0 #fb7185, 0 24px 50px -24px rgba(0, 0, 0, 0.7); }
+
+                .at-id { display: flex; align-items: center; gap: 16px; }
+                .at-id-text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+                .at-id-text .course-name { margin: 0; }
+                .at-id-text .meta-line { margin: 0; }
+
+                .at-gauge-wrap { position: relative; width: 74px; height: 74px; flex-shrink: 0; display: grid; place-items: center; }
+                .at-gauge { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+                .at-g-track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 6; }
+                .at-g-val { fill: none; stroke-width: 6; stroke-linecap: round; animation: at-ring 1s cubic-bezier(0.16, 1, 0.3, 1) both; }
+                @keyframes at-ring { from { stroke-dashoffset: var(--at-circ); } }
+                .at-g-good .at-g-val { stroke: #34d399; filter: drop-shadow(0 0 5px rgba(52, 211, 153, 0.6)); }
+                .at-g-ok .at-g-val { stroke: #fbbf24; filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.55)); }
+                .at-g-low .at-g-val { stroke: #fb7185; filter: drop-shadow(0 0 5px rgba(251, 113, 133, 0.55)); }
+                .at-gauge-pct { position: relative; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+                .at-stats { display: flex; flex-direction: column; gap: 10px; }
+                .at-bar { margin: 4px 0 0; }
+                .at-bar .bar-fill { animation: at-grow 1s cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: left; }
+                .at-bar-min { position: absolute; top: -4px; bottom: -4px; width: 0; margin-left: -1px; border-left: 2px dashed rgba(255, 255, 255, 0.5); }
+                .at-bar-legend { display: flex; gap: 14px; flex-wrap: wrap; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 11px; color: rgba(255, 255, 255, 0.4); }
+                .at-bar-legend span { display: inline-flex; align-items: center; gap: 6px; }
+                .at-key-min { display: inline-block; width: 0; height: 10px; border-left: 2px dashed rgba(255, 255, 255, 0.5); }
+                .at-key-target { display: inline-block; width: 2px; height: 10px; background: #f1f1f3; box-shadow: 0 0 6px rgba(255, 255, 255, 0.7); }
+
+                .at-bunk { align-self: flex-start; padding: 5px 11px; border-radius: 9px; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 12px; line-height: 1.4; border: 1px solid; }
+                .at-bunk.is-skip { color: #6ee7b7; background: rgba(52, 211, 153, 0.08); border-color: rgba(52, 211, 153, 0.25); }
+                .at-bunk.is-edge { color: #fcd34d; background: rgba(251, 191, 36, 0.08); border-color: rgba(251, 191, 36, 0.25); }
+                .at-bunk.is-need { color: #fda4af; background: rgba(251, 113, 133, 0.08); border-color: rgba(251, 113, 133, 0.28); }
+
+                .at-target { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-left: 24px; border-left: 1px solid rgba(255, 255, 255, 0.07); }
+                .at-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+                .at-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 9px; font-family: 'Inter', 'Helvetica Neue', sans-serif; font-size: 11.5px; color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); }
+                .at-chip b { color: #f1f1f3; font-weight: 600; }
+
+                @media (max-width: 1180px) {
+                    .at-card { grid-template-columns: 1fr 1fr; gap: 18px 24px; }
+                    .at-target { grid-column: span 2; padding-left: 0; border-left: none; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+                }
+
+                @media (max-width: 860px) {
+                    .at-card { grid-template-columns: 1fr; padding: 16px 16px 16px 20px; }
+                    .at-target { grid-column: auto; }
+                    .at-filters { width: 100%; overflow-x: auto; }
+                    .at-filter { flex: 1; justify-content: center; white-space: nowrap; }
+                }
+
+                @media (max-width: 480px) {
+                    .at-filter { padding: 7px 8px; gap: 6px; font-size: 12px; }
+                    .at-id { gap: 12px; }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .at-toast, .at-g-val, .at-bar .bar-fill { animation: none; }
                 }
 
             `}</style>

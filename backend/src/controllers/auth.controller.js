@@ -126,6 +126,7 @@ export const register = async (req, res) => {
                 branch: user.branch,
                 currentSemester: user.currentSemester,
                 role: user.role,
+                profilePicture: user.profilePicture,
                 isArkVerified: user.isArkVerified
             }
         });
@@ -206,7 +207,8 @@ export const login = async (req, res) => {
                 branch: user.branch,
                 currentSemester: user.currentSemester,
                 role: user.role,
-                isArkVerified: user.isArkVerified
+                isArkVerified: user.isArkVerified,
+                profilePicture: user.profilePicture
             }
         });
 
@@ -298,7 +300,7 @@ export const logout = async (req, res) => {
                     $set: { refreshTokenHash: null }
                 });
             } catch {
-                
+
             }
         }
 
@@ -320,19 +322,98 @@ export const logout = async (req, res) => {
 };
 
 
+// CHANGE PASSWORD
+export const changePassword = async (req, res) => {
+    try {
+        const { currentPassword, newPassword } = req.body;
+
+        if (!currentPassword || !newPassword) {
+            return res.status(400).json({
+                success: false,
+                message: "Current password and new password are required"
+            });
+        }
+
+        if (newPassword.length < 8) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must be at least 8 characters long"
+            });
+        }
+
+        const user = await User.findById(req.user._id)
+            .select("+password +refreshTokenHash");
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        const isPasswordValid = await bcrypt.compare(
+            currentPassword,
+            user.password
+        );
+
+        if (!isPasswordValid) {
+            return res.status(401).json({
+                success: false,
+                message: "Current password is incorrect"
+            });
+        }
+
+        const isSamePassword = await bcrypt.compare(
+            newPassword,
+            user.password
+        );
+
+        if (isSamePassword) {
+            return res.status(400).json({
+                success: false,
+                message: "New password must be different"
+            });
+        }
+
+        user.password = await bcrypt.hash(newPassword, 12);
+
+        // Revoke existing refresh-token sessions.
+        user.refreshTokenHash = null;
+
+        await user.save();
+
+        res.clearCookie("campusos_refresh", refreshCookieOptions);
+
+        return res.status(200).json({
+            success: true,
+            message: "Password changed successfully. Please log in again."
+        });
+
+    } catch (error) {
+        console.error("Change password error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Internal server error"
+        });
+    }
+};
+
+
 // GET CURRENT LOGGED-IN USER
 export const getMe = async (req, res) => {
-    return res.status(200).json({
-        success: true,
-        user: {
-            id: req.user._id,
-            fullName: req.user.fullName,
-            email: req.user.email,
-            admissionNumber: req.user.admissionNumber,
-            branch: req.user.branch,
-            currentSemester: req.user.currentSemester,
-            role: req.user.role,
-            isArkVerified: req.user.isArkVerified
-        }
-    });
+  return res.status(200).json({
+    success: true,
+    user: {
+      id: req.user._id,
+      fullName: req.user.fullName,
+      email: req.user.email,
+      admissionNumber: req.user.admissionNumber,
+      branch: req.user.branch,
+      currentSemester: req.user.currentSemester,
+      role: req.user.role,
+      isArkVerified: req.user.isArkVerified,
+      profilePicture: req.user.profilePicture
+    }
+  });
 };

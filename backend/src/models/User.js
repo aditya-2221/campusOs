@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-
+import { randomUUID } from "crypto";
 const userSchema = new mongoose.Schema(
     {
         fullName: {
@@ -52,6 +52,27 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: false
         },
+        profilePicture: {
+            type: String,
+            default: ""
+        },
+
+        publicProfileId: {
+            type: String,
+            unique: true,
+            sparse: true
+        },
+
+        socialLinks: {
+            github: { type: String, default: "" },
+            linkedin: { type: String, default: "" },
+            portfolio: { type: String, default: "" }
+        },
+
+        isProfilePublic: {
+            type: Boolean,
+            default: true
+        },
 
         arkVerifiedAt: {
             type: Date,
@@ -68,6 +89,13 @@ const userSchema = new mongoose.Schema(
     }
 );
 
+
+userSchema.pre("validate", function () {
+    if (this.isNew && !this.publicProfileId) {
+        this.publicProfileId = randomUUID();
+    }
+});
+    
 const User = mongoose.model("User", userSchema);
 
 export default User;

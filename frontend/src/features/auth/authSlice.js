@@ -38,7 +38,15 @@ const authSlice = createSlice({
             state.isAuthenticated = false;
             state.loading = false;
             state.error = null;
-        }
+        },
+        updateUser: (state, action) => {
+            if (state.user) {
+                state.user = {
+                    ...state.user,
+                    ...action.payload
+                };
+            }
+        },
     }
 });
 
@@ -47,7 +55,8 @@ export const {
     setLoading,
     setError,
     setInitialized,
-    clearAuth
+    clearAuth,
+    updateUser
 } = authSlice.actions;
 
 export default authSlice.reducer;
