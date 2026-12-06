@@ -6,6 +6,9 @@ import authRoutes from "./routes/auth.routes.js";
 import attendanceRoutes from "./routes/attendance.routes.js";
 import arkRoutes from "./routes/ark.routes.js";
 import marksRoutes from "./routes/marks.routes.js";
+import studyDriveRoutes from "./routes/studyDrive.routes.js";
+import aiRoutes from "./routes/ai.routes.js";
+import quizRoutes from "./routes/quiz.routes.js";
 const app = express();
 
 app.use(cors({
@@ -30,4 +33,8 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/attendance", attendanceRoutes);
 app.use("/api/v1/ark", arkRoutes);
 app.use("/api/v1/marks", marksRoutes);
+app.use("/api/v1/study-drive", studyDriveRoutes);
+app.use("/api/v1/ai", aiRoutes);
+app.use("/api/v1/quiz", quizRoutes);
 export default app;
+

@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useSelector } from "react-redux";
+import { useNavigate, useParams } from "react-router-dom";
 
 import MarksTab from "../components/MarksTab";
 import GradesTab from "../components/GradesTab";
-
+import StudyHub from "../components/StudyHub";
+import AIChat from "../components/AIChat";
 import {
     getAttendance,
     syncAttendance,
     getAttendanceTargets,
     updateAttendanceTarget
 } from "../services/attendanceService";
+
+
 
 const SEMESTERS = ["Monsoon", "Winter", "Summer"];
 
@@ -193,8 +197,17 @@ const NAV_ITEMS = [
     { id: "attendance", label: "Attendance", icon: "calendar", tab: "attendance" },
     { id: "marks", label: "Marks", icon: "bars", tab: "marks" },
     { id: "grades", label: "Grades", icon: "layers", tab: "grades" },
-    { id: "study-hub", label: "Study Hub", icon: "book" },
-    { id: "ai-assistant", label: "AI Assistant", icon: "spark" }
+    { id: "study-hub", label: "Study Hub", icon: "book", tab: "study-hub" },
+    { id: "ai-assistant", label: "AI Assistant", icon: "spark", tab: "ai-assistant" }
+];
+
+const VALID_DASHBOARD_TABS = [
+    "overview",
+    "attendance",
+    "marks",
+    "grades",
+    "study-hub",
+    "ai-assistant"
 ];
 
 const Dashboard = () => {
@@ -202,6 +215,23 @@ const Dashboard = () => {
         (state) => state.auth.user
     );
 
+    const navigate = useNavigate();
+    const { tab } = useParams();
+    const activeTab = VALID_DASHBOARD_TABS.includes(tab) ? tab : "overview";
+
+    const setActiveTab = (nextTab) => {
+        navigate(
+            nextTab === "overview"
+                ? "/"
+                : `/${nextTab}`
+        );
+    };
+
+    useEffect(() => {
+        if (tab && !VALID_DASHBOARD_TABS.includes(tab)) {
+            navigate("/", { replace: true });
+        }
+    }, [tab, navigate]);
     const academicYear = getCurrentAcademicYear();
 
     const [attendance, setAttendance] = useState([]);
@@ -235,7 +265,6 @@ const Dashboard = () => {
     }, [message]);
 
     // UI-only state.
-    const [activeTab, setActiveTab] = useState("overview");
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const [typePhase, setTypePhase] = useState("eyebrow");
 
@@ -768,7 +797,9 @@ const Dashboard = () => {
                                                     ? "// marks"
                                                     : activeTab === "grades"
                                                         ? "// grades"
-                                                        : "// academics"
+                                                        : activeTab === "study-hub"
+                                                            ? "// study-hub"
+                                                            : "// ai-assistant"
                                     }
                                     speed={28}
                                     onDone={() =>
@@ -1043,20 +1074,29 @@ const Dashboard = () => {
                                                     : "Sync Attendance"}
                                             </button>
 
-                                            {/* TODO: route to results */}
-                                            <button type="button" className="qa qa-blue is-soon" disabled>
+                                            <button
+                                                type="button"
+                                                className="qa qa-blue"
+                                                onClick={() => setActiveTab("marks")}
+                                            >
                                                 <Icon name="bars" size={22} />
-                                                Check Results
+                                                View Marks
                                             </button>
 
-                                            {/* TODO: route to academic calendar */}
-                                            <button type="button" className="qa qa-green is-soon" disabled>
-                                                <Icon name="calendar" size={22} />
-                                                Academic Calendar
+                                            <button
+                                                type="button"
+                                                className="qa qa-green"
+                                                onClick={() => setActiveTab("study-hub")}
+                                            >
+                                                <Icon name="book" size={22} />
+                                                Study Material
                                             </button>
 
-                                            {/* TODO: route to AI assistant */}
-                                            <button type="button" className="qa qa-purple is-soon" disabled>
+                                            <button
+                                                type="button"
+                                                className="qa qa-purple"
+                                                onClick={() => setActiveTab("ai-assistant")}
+                                            >
                                                 <Icon name="spark" size={22} />
                                                 AI Assistant
                                             </button>
@@ -1406,11 +1446,59 @@ const Dashboard = () => {
                         {activeTab === "grades" && (
                             <GradesTab academicYear={academicYear} />
                         )}
+
+                        {/* ================= STUDY HUB TAB ================= */}
+                        {activeTab === "study-hub" && (
+                            <StudyHub />
+                        )}
+
+                        {/* ================= AI ASSISTANT TAB ================= */}
+                        {activeTab === "ai-assistant" && (
+                            <AIChat />
+                        )}
                     </div>
                 </div>
             </div>
 
             <style>{`
+                .ai-assistant-panel { min-height: 420px; }
+                .ai-assistant-empty {
+                    display: flex; flex-direction: column; align-items: center; justify-content: center;
+                    text-align: center; padding: 52px 20px 46px; min-height: 340px;
+                }
+                .ai-assistant-orb {
+                    display: grid; place-items: center; width: 76px; height: 76px; border-radius: 24px;
+                    color: #d8b4fe; background: radial-gradient(circle at 30% 20%, rgba(167,139,250,.28), rgba(37,99,235,.14));
+                    border: 1px solid rgba(167,139,250,.35); box-shadow: 0 0 46px -14px rgba(139,92,246,.85);
+                    margin-bottom: 22px;
+                }
+                .ai-assistant-kicker {
+                    margin: 0 0 10px; color: #a78bfa; font: 600 11px 'JetBrains Mono', monospace;
+                    letter-spacing: .16em;
+                }
+                .ai-assistant-empty h2 {
+                    margin: 0; color: #f5f5f7; font: 700 clamp(22px, 3vw, 30px) 'Inter', sans-serif;
+                    letter-spacing: -.04em;
+                }
+                .ai-assistant-description {
+                    max-width: 590px; margin: 14px 0 22px; color: rgba(255,255,255,.55);
+                    font: 14px/1.75 'Inter', sans-serif;
+                }
+                .ai-assistant-features {
+                    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 24px;
+                }
+                .ai-assistant-features span {
+                    display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px;
+                    color: rgba(226,232,240,.78); background: rgba(255,255,255,.045);
+                    border: 1px solid rgba(255,255,255,.08); font: 12px 'Inter', sans-serif;
+                }
+                .ai-assistant-features .icon { color: #a78bfa; }
+                .ai-assistant-status {
+                    display: inline-flex; align-items: center; gap: 8px; color: rgba(255,255,255,.42);
+                    font: 11px 'JetBrains Mono', monospace;
+                }
+                .ai-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #a78bfa; box-shadow: 0 0 10px #a78bfa; }
+
                 .dash-root {
                     --tx: -600px;
                     --ty: -600px;
