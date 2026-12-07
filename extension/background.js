@@ -52,6 +52,21 @@ chrome.runtime.onMessageExternal.addListener(
             return;
         }
 
+        // Check whether CampusOS extension is installed and responding.
+        if (message?.type === "CHECK_EXTENSION") {
+           
+            const manifest = chrome.runtime.getManifest();
+
+            sendResponse({
+                success: true,
+                installed: true,
+                name: manifest.name,
+                version: manifest.version
+            });
+
+            return;
+        }
+
         const allowedMessages = {
             GET_ARK_IDENTITY: {
                 contentMessage: "READ_ARK_IDENTITY",

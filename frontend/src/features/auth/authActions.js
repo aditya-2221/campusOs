@@ -14,11 +14,11 @@ import {
     clearAuth
 } from "./authSlice";
 
+
 // Restore session
 export const restoreSession = () => async (dispatch, getState) => {
     if (getState().auth.initialized) return;
 
-    dispatch(setInitialized());
     dispatch(setLoading(true));
 
     try {
@@ -29,8 +29,11 @@ export const restoreSession = () => async (dispatch, getState) => {
         dispatch(setCredentials(user));
     } catch {
         dispatch(clearAuth());
+    } finally {
+        dispatch(setInitialized());
     }
 };
+
 
 // Login
 export const login = (credentials) => async (dispatch) => {
