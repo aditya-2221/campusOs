@@ -1,50 +1,45 @@
 
-import { GoogleGenAI, Type } from "@google/genai";
-
-const getGeminiClient = () => {
-    if (!process.env.GEMINI_API_KEY) {
-        throw new Error("GEMINI_API_KEY is missing");
-    }
-
-    return new GoogleGenAI({
-        apiKey: process.env.GEMINI_API_KEY
-    });
-};
+import {
+    generateText,
+    getAIConfig,
+    buildFilePart
+} from "../config/ai.js";
+import { extractPdfText } from "./ai/pdfExtractor.service.js";
 
 const timetableSchema = {
-    type: Type.OBJECT,
+    type: "object",
     properties: {
         entries: {
-            type: Type.ARRAY,
+            type: "array",
             items: {
-                type: Type.OBJECT,
+                type: "object",
                 properties: {
                     day: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Weekday of the class"
                     },
                     subject: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Full subject or course name"
                     },
                     subjectCode: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Course code, empty if unavailable"
                     },
                     startTime: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Start time in HH:mm 24-hour format"
                     },
                     endTime: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "End time in HH:mm 24-hour format"
                     },
                     room: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Classroom or lab, empty if unavailable"
                     },
                     faculty: {
-                        type: Type.STRING,
+                        type: "string",
                         description: "Faculty name, empty if unavailable"
                     }
                 },
@@ -57,20 +52,11 @@ const timetableSchema = {
                     "room",
                     "faculty"
                 ],
-                propertyOrdering: [
-                    "day",
-                    "subject",
-                    "subjectCode",
-                    "startTime",
-                    "endTime",
-                    "room",
-                    "faculty"
-                ]
+                additionalProperties: false
             }
         }
     },
     required: ["entries"],
-    propertyOrdering: ["entries"]
 };
 
 const prompt = `
@@ -180,7 +166,7 @@ const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const validateEntries = (entries) => {
   if (!Array.isArray(entries)) {
-    throw new Error("Gemini returned invalid timetable entries");
+    throw new Error("The AI returned invalid timetable entries");
   }
 
   const validated = [];
@@ -263,44 +249,61 @@ export const extractTimetable = async (fileBuffer, mimeType) => {
         throw new Error("Unsupported timetable file type");
     }
 
-    const model = process.env.GEMINI_MODEL;
+    const config = getAIConfig();
 
-    if (!model) {
-        throw new Error("GEMINI_MODEL is missing from environment variables");
+    let userContent;
+
+    if (mimeType === "application/pdf" && config.pdfMode === "text") {
+        // Providers without native PDF input: fall back to extracted text.
+        const extracted = await extractPdfText(fileBuffer);
+        const text = extracted.pages
+            .map((page) => page.text)
+            .join("\n\n")
+            .trim();
+
+        if (!text) {
+            throw new Error(
+                "Could not read text from this PDF. Please upload the timetable as a PNG or JPG image."
+            );
+        }
+
+        userContent = [
+            {
+                type: "text",
+                text: `${prompt}\n\nTIMETABLE TEXT (extracted from PDF):\n${text}`
+            }
+        ];
+    } else {
+        userContent = [
+            buildFilePart(fileBuffer, mimeType),
+            { type: "text", text: prompt }
+        ];
     }
 
-    const ai = getGeminiClient();
-
-    const base64File = fileBuffer.toString("base64");
-
-    const response = await ai.models.generateContent({
-        model,
-        contents: [
-            {
-                inlineData: {
-                    mimeType,
-                    data: base64File
-                }
-            },
-            prompt
-        ],
-        config: {
-            temperature: 0,
-            responseMimeType: "application/json",
-            responseJsonSchema: timetableSchema
-        }
+    const responseText = await generateText({
+        model: config.visionModel,
+        messages: [{ role: "user", content: userContent }],
+        temperature: 0,
+        jsonSchema: timetableSchema,
+        schemaName: "timetable",
+        timeoutMs: Math.max(config.timeoutMs, 90000)
     });
 
-    if (!response.text) {
-        throw new Error("Gemini returned an empty response");
+    if (!responseText) {
+        throw new Error("The AI returned an empty response");
     }
 
     let parsedResponse;
 
     try {
-        parsedResponse = JSON.parse(response.text);
+        parsedResponse = JSON.parse(
+            responseText
+                .replace(/^\s*```(?:json)?\s*/i, "")
+                .replace(/\s*```\s*$/, "")
+                .trim()
+        );
     } catch {
-        throw new Error("Failed to parse Gemini timetable response");
+        throw new Error("Failed to parse the AI timetable response");
     }
 
     const entries = validateEntries(parsedResponse.entries);

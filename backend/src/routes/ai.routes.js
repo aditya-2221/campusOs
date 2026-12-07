@@ -4,7 +4,7 @@ import express from "express";
 import { protect } from "../middleware/auth.middleware.js";
 
 import {
-    testGemini,
+    testAI,
     chatWithAI,
     getConversations,
     getConversationMessages,
@@ -15,7 +15,7 @@ const router = express.Router();
 
 router.use(protect);
 
-router.post("/test", testGemini);
+router.post("/test", testAI);
 
 router.post("/chat", chatWithAI);
 

@@ -3,7 +3,10 @@ import DocumentChunk from "../../models/DocumentChunk.js";
 
 import { extractPdfText } from "./pdfExtractor.service.js";
 import { chunkPdfPages } from "./textChunker.service.js";
-import { generateDocumentEmbedding } from "./embedding.service.js";
+import {
+    generateDocumentEmbeddings,
+    EMBEDDING_MODEL_NAME
+} from "./embedding.service.js";
 
 export const processStudyPdf = async (file, buffer) => {
     if (!file?._id || !file?.uploadedBy) {
@@ -34,30 +37,25 @@ export const processStudyPdf = async (file, buffer) => {
             throw new Error("No text chunks could be generated");
         }
 
-        const documents = [];
+        // Embed in batches (far fewer API calls than one per chunk).
+        const embeddings = await generateDocumentEmbeddings(
+            chunks.map((chunk) => chunk.text)
+        );
 
-        // Generate embeddings sequentially to avoid excessive
-        // simultaneous Gemini API requests.
-        for (const chunk of chunks) {
-            const embedding = await generateDocumentEmbedding(
-                chunk.text
-            );
+        const embeddingModel = EMBEDDING_MODEL_NAME();
 
-            documents.push({
-                studyFile: file._id,
-                uploadedBy: file.uploadedBy,
-                branch: file.branch,
-                year: file.year,
-                pageNumber: chunk.pageNumber,
-                chunkIndex: chunk.chunkIndex,
-                text: chunk.text,
-                characterCount: chunk.characterCount,
-                embedding,
-                embeddingModel:
-                    process.env.GEMINI_EMBEDDING_MODEL ||
-                    "gemini-embedding-001"
-            });
-        }
+        const documents = chunks.map((chunk, index) => ({
+            studyFile: file._id,
+            uploadedBy: file.uploadedBy,
+            branch: file.branch,
+            year: file.year,
+            pageNumber: chunk.pageNumber,
+            chunkIndex: chunk.chunkIndex,
+            text: chunk.text,
+            characterCount: chunk.characterCount,
+            embedding: embeddings[index],
+            embeddingModel
+        }));
 
         // Store all chunks after embeddings are generated.
         await DocumentChunk.insertMany(documents);

@@ -30,7 +30,7 @@ export const uploadTimetable = async (req, res) => {
     const userId = req.user._id;
     const isPdf = req.file.mimetype === "application/pdf";
 
-    // 1. Extract timetable using Gemini
+    // 1. Extract timetable using the configured AI provider
     const extraction = await extractTimetable(
       req.file.buffer,
       req.file.mimetype

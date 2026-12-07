@@ -2,7 +2,10 @@
 import StudyFile from "../../models/StudyFile.js";
 import DocumentChunk from "../../models/DocumentChunk.js";
 
-import { generateQueryEmbedding } from "./embedding.service.js";
+import {
+    generateQueryEmbedding,
+    EMBEDDING_MODEL_NAME
+} from "./embedding.service.js";
 
 const cosineSimilarity = (a, b) => {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
@@ -81,6 +84,8 @@ export const retrieveRelevantChunks = async ({
         studyFile: { $in: fileIds },
         branch,
         year: parsedYear,
+        // Vectors from different embedding models are not comparable.
+        embeddingModel: EMBEDDING_MODEL_NAME(),
         embedding: { $exists: true, $ne: [] }
     })
         .populate("studyFile", "name")

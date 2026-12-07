@@ -1,8 +1,5 @@
 
-import {
-    getGeminiClient,
-    getGeminiModel
-} from "../config/gemini.js";
+import { generateText } from "../config/ai.js";
 import { routeAcademicIntent } from "../services/ai/intentRouter.service.js";
 
 import { getAcademicYear } from "../utils/getAcademicYear.js";
@@ -28,33 +25,38 @@ import mongoose from "mongoose";
 import AIConversation from "../models/AIConversation.js";
 import AIMessage from "../models/AIMessage.js";
 
-export const testGemini = async (req, res) => {
+export const testAI = async (req, res) => {
     try {
-        const ai = getGeminiClient();
-
-        const response = await ai.models.generateContent({
-            model: getGeminiModel(),
-            contents: "Introduce yourself as the AI assistant of CampusOS in one short sentence."
+        const text = await generateText({
+            messages: [
+                {
+                    role: "user",
+                    content: "Introduce yourself as the AI assistant of CampusOS in one short sentence."
+                }
+            ]
         });
 
         return res.status(200).json({
             success: true,
-            message: "Gemini connection successful",
+            message: "AI provider connection successful",
             data: {
-                response: response.text
+                response: text
             }
         });
 
     } catch (error) {
-        console.error("Gemini Test Error:", error);
+        console.error("AI Test Error:", error.message);
 
         return res.status(500).json({
             success: false,
-            message: "Failed to communicate with Gemini",
+            message: "Failed to communicate with the AI provider",
             error: error.message
         });
     }
 };
+
+// Backwards-compatible alias so existing route imports keep working.
+export const testGemini = testAI;
 
 
 
@@ -120,8 +122,8 @@ export const chatWithAI = async (req, res) => {
         previousMessages.reverse();
 
         const contents = previousMessages.map((item) => ({
-            role: item.role === "assistant" ? "model" : "user",
-            parts: [{ text: item.content }]
+            role: item.role === "assistant" ? "assistant" : "user",
+            content: item.content
         }));
 
         // Route the user's academic intent
@@ -160,7 +162,7 @@ export const chatWithAI = async (req, res) => {
         // Add the current message
         contents.push({
             role: "user",
-            parts: [{ text: trimmedMessage }]
+            content: trimmedMessage
         });
 
         let retrievedChunks = [];
@@ -181,7 +183,7 @@ export const chatWithAI = async (req, res) => {
             });
         }
 
-        // Prepare Gemini instructions
+        // Prepare system instructions
 
         const studyMaterialInstruction = studyMaterialQuery
             ? `
@@ -265,21 +267,13 @@ export const chatWithAI = async (req, res) => {
         `;
 
         // Generate AI response
-        const ai = getGeminiClient();
-
-        const response = await ai.models.generateContent({
-            model: getGeminiModel(),
-            contents,
-            config: {
-                systemInstruction
-            }
+        const aiResponse = await generateText({
+            system: systemInstruction,
+            messages: contents
         });
 
-        const aiResponse = response.text;
-
-
-        if (!aiResponse) {
-            throw new Error("Gemini returned an empty response");
+        if (!aiResponse || !aiResponse.trim()) {
+            throw new Error("The AI provider returned an empty response");
         }
 
         const sourceMap = new Map();
