@@ -9,9 +9,10 @@ const isProduction = process.env.NODE_ENV === "production";
 const refreshCookieOptions = {
     httpOnly: true,
     secure: isProduction,
-    sameSite: "lax",
+    sameSite: isProduction ? "none" : "lax",
     path: "/api/v1/auth"
 };
+
 
 const generateAccessToken = (userId) => {
     return jwt.sign(
