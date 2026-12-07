@@ -1,5 +1,8 @@
 
-const CAMPUSOS_ORIGIN = "http://localhost:5173";
+const ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "https://campus-os-lilac.vercel.app"
+];
 const ARK_URL_PATTERN = "https://ark.iitism.ac.in/*";
 const ARK_MARKS_URL = "https://ark.iitism.ac.in/stu-marks-view";
 
@@ -44,7 +47,7 @@ const sendToTab = async (tabId, message) => {
 
 chrome.runtime.onMessageExternal.addListener(
     (message, sender, sendResponse) => {
-        if (sender.origin !== CAMPUSOS_ORIGIN) {
+        if (!ALLOWED_ORIGINS.includes(sender.origin)) {
             sendResponse({
                 success: false,
                 message: "Unauthorized origin."
@@ -54,7 +57,7 @@ chrome.runtime.onMessageExternal.addListener(
 
         // Check whether CampusOS extension is installed and responding.
         if (message?.type === "CHECK_EXTENSION") {
-           
+
             const manifest = chrome.runtime.getManifest();
 
             sendResponse({
