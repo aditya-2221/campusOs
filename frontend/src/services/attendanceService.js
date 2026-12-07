@@ -38,6 +38,17 @@ export const syncAttendance = async () => {
         admissionNumber: identityResponse.admissionNumber
     });
 
+    // Never overwrite saved data with an empty fetch.
+    const hasAnyCourses = results.semesters.some(
+        (semester) => semester.courses && semester.courses.length > 0
+    );
+
+    if (!hasAnyCourses) {
+        throw new Error(
+            "ARK returned no courses for any semester. Sync cancelled to protect your saved data."
+        );
+    }
+
     // 4. Save all semester results.
     const { data } = await api.post("/attendance/sync", {
         academicYear: results.academicYear,
@@ -119,29 +130,38 @@ const waitForAttendanceResults = async () => {
     await delay(1500);
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        let response = null;
+
         try {
-            const response = await sendExtensionMessage({
+            response = await sendExtensionMessage({
                 type: "GET_ATTENDANCE_RESULTS"
             });
-
-            if (
-                response?.success &&
-                response.academicYear &&
-                Array.isArray(response.semesters) &&
-                response.semesters.length === 3 &&
-                response.semesters.every((semester) =>
-                    [
-                        "attendance_available",
-                        "registered_not_started",
-                        "no_courses"
-                    ].includes(semester.status)
-                )
-            ) {
-                return response;
-            }
         } catch (error) {
             // ARK may be navigating or reloading.
             // Retry until the timeout is reached.
+        }
+
+        // The fetcher reported a real failure: stop polling immediately.
+        if (response?.phase === "error") {
+            throw new Error(
+                response.message || "ARK attendance fetch failed."
+            );
+        }
+
+        if (
+            response?.success &&
+            response.academicYear &&
+            Array.isArray(response.semesters) &&
+            response.semesters.length === 3 &&
+            response.semesters.every((semester) =>
+                [
+                    "attendance_available",
+                    "registered_not_started",
+                    "no_courses"
+                ].includes(semester.status)
+            )
+        ) {
+            return response;
         }
 
         await delay(1500);
@@ -151,4 +171,3 @@ const waitForAttendanceResults = async () => {
         "ARK attendance sync timed out. Please check that ARK is logged in and try again."
     );
 };
-
