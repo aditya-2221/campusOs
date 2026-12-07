@@ -1,4 +1,3 @@
-
 (() => {
     if (location.pathname !== "/stu-attendance") return;
 
@@ -93,8 +92,7 @@
             : years[0] || null;
     }
 
-    // Normalize semester names, including labels such as
-    // "Monsoon Semester" or "MONSOON".
+    // Normalize semester names.
     function canonicalSemester(value) {
         const valueNorm = norm(value);
 
@@ -103,7 +101,7 @@
         ) || null;
     }
 
-    // Resolve the actual value ARK expects from its dropdown.
+    // Resolve the actual value ARK expects.
     function getSemesterOption(select, semester) {
         const options = [...select.options];
 
@@ -115,8 +113,6 @@
             return matchingOption;
         }
 
-        // Some ARK versions may use the semester name
-        // directly as the option value.
         return options.find(option =>
             canonicalSemester(option.value) === semester
         ) || null;
@@ -202,7 +198,6 @@
     }
 
     // Read the explicitly selected option from returned HTML.
-    // Do not rely on select.value in a detached document.
     function getSelectedOption(root, name) {
         const option = root.querySelector(
             `select[name="${name}"] option[selected]`
@@ -229,32 +224,41 @@
         };
     }
 
-    // ---- Fetch one semester using a fresh ARK form ----
-    async function attemptSemester(academicYear, semester) {
-
-        // 1. Fresh GET to obtain the latest form and token.
-        const pageRes = await fetch("/stu-attendance", {
+    // Fetch a fresh form only when a retry is needed.
+    async function loadFreshAttendanceForm() {
+        const response = await fetch("/stu-attendance", {
             credentials: "same-origin",
             cache: "no-store"
         });
 
-        if (!pageRes.ok) {
+        if (!response.ok) {
             throw new Error(
-                `HTTP ${pageRes.status} loading form`
+                `HTTP ${response.status} loading form`
             );
         }
 
-        const pageDoc = new DOMParser().parseFromString(
-            await pageRes.text(),
+        const html = await response.text();
+
+        const doc = new DOMParser().parseFromString(
+            html,
             "text/html"
         );
 
-        const form = findAttendanceForm(pageDoc);
+        const form = findAttendanceForm(doc);
 
         if (!form) {
             throw new Error(
                 "Attendance form missing in fresh page"
             );
+        }
+
+        return form;
+    }
+
+    // Fetch one semester using the supplied form.
+    async function attemptSemester(academicYear, semester, form) {
+        if (!form) {
+            throw new Error("Attendance form unavailable");
         }
 
         const yearSelect =
@@ -263,7 +267,6 @@
         const sessionSelect =
             form.querySelector('[name="session"]');
 
-        // 2. Find the actual ARK semester option.
         const semesterOption = getSemesterOption(
             sessionSelect,
             semester
@@ -282,7 +285,6 @@
             );
         }
 
-        // Verify the academic year exists.
         const yearOption = [...yearSelect.options].find(
             option => option.value === academicYear
         );
@@ -293,12 +295,10 @@
             );
         }
 
-        // 3. Build a fresh form body.
+        // Build a fresh form body.
         const body = new FormData(form);
 
         body.set("session_year", yearOption.value);
-
-        // IMPORTANT: use the actual option value, not its label.
         body.set("session", semesterOption.value);
 
         log("Requesting semester:", {
@@ -313,7 +313,6 @@
             location.origin
         ).href;
 
-        // 4. Submit the selected semester.
         const res = await fetch(actionUrl, {
             method: "POST",
             body,
@@ -334,7 +333,7 @@
             "text/html"
         );
 
-        // 5. Verify the server's selected semester.
+        // Verify the server's selected semester.
         const echoed = getSelectedSemester(doc);
 
         if (
@@ -360,7 +359,7 @@
             );
         }
 
-        // 6. Extract attendance.
+        // Extract attendance.
         const table = getAttendanceTableIn(doc);
 
         let courses = [];
@@ -389,7 +388,7 @@
             )
         };
 
-        console.table([diag]);
+
 
         return {
             courses,
@@ -397,8 +396,8 @@
         };
     }
 
-    // ---- Retry an individual semester ----
-    async function fetchSemester(academicYear, semester) {
+    // Retry an individual semester.
+    async function fetchSemester(academicYear, semester, initialForm) {
         let lastError;
 
         for (
@@ -407,13 +406,19 @@
             attempt++
         ) {
             try {
+                // Reuse the initial form on the first attempt.
+                // Fetch a fresh form only for subsequent retries.
+                const form = attempt === 1
+                    ? initialForm
+                    : await loadFreshAttendanceForm();
+
                 const { courses, diag } =
                     await attemptSemester(
                         academicYear,
-                        semester
+                        semester,
+                        form
                     );
 
-                // Determine whether attendance has started.
                 const hasData = courses.some(course =>
                     course.totalClasses > 0 ||
                     course.present > 0 ||
@@ -451,7 +456,7 @@
         throw lastError;
     }
 
-    // ---- Main sequential extraction ----
+    // Main sequential extraction.
     async function start() {
         const form = await waitFor(() => {
             const currentForm =
@@ -529,14 +534,14 @@
         log("Starting attendance fetch for", academicYear);
 
         try {
-            // Sequential requests prevent overlapping ARK sessions.
+            // Keep requests sequential to avoid ARK session conflicts.
             for (const semester of SEMESTERS) {
-
                 log("Starting semester:", semester);
 
                 const entry = await fetchSemester(
                     academicYear,
-                    semester
+                    semester,
+                    form
                 );
 
                 log(

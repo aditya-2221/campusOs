@@ -54,7 +54,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!state || state.phase !== "completed") {
             sendResponse({
                 success: false,
-                message: "Attendance fetching is not completed yet.",
+                message:
+                    state?.error ||
+                    "Attendance fetching is not completed yet.",
                 phase: state?.phase || "not_started"
             });
             return;
@@ -95,11 +97,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         message: "Attendance sync started."
     });
 
-    if (location.pathname === "/stu-attendance") {
-        location.reload();
-    } else {
-        location.href = "https://ark.iitism.ac.in/stu-attendance";
-    }
+    // Always do a fresh GET. reload() on a result page would re-POST the
+    // previous form submission (old filters / token) and break the next sync.
+    location.assign("https://ark.iitism.ac.in/stu-attendance");
 });
 
 

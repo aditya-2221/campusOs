@@ -78,7 +78,9 @@ chrome.runtime.onMessageExternal.addListener(
 
             GET_ATTENDANCE_RESULTS: {
                 contentMessage: "GET_ATTENDANCE_RESULTS",
-                page: "attendance"
+                // Results live in sessionStorage, so any ARK page can return
+                // them (the fetcher now redirects to /home when finished).
+                page: "any"
             },
 
             AUTO_SYNC_ATTENDANCE: {

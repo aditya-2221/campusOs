@@ -617,6 +617,16 @@ const Dashboard = () => {
         return () => clearTimeout(timer);
     }, [message]);
 
+    // Automatically dismiss red error alerts (ARK sync, timetable, targets,
+    // logout, etc.) after 6 seconds. Errors last a bit longer than success
+    // toasts so they can be read. A new error restarts the timer.
+    useEffect(() => {
+        if (!error) return undefined;
+
+        const timer = setTimeout(() => setError(""), 6000);
+        return () => clearTimeout(timer);
+    }, [error]);
+
     // UI-only state.
     const [userMenuOpen, setUserMenuOpen] = useState(false);
     const [typePhase, setTypePhase] = useState("eyebrow");
@@ -1278,7 +1288,7 @@ const Dashboard = () => {
                         )}
 
                         {error && (
-                            <div className="error-banner" role="alert">
+                            <div className="error-banner" role="alert" key={error}>
                                 <span>⚠</span> {error}
                             </div>
                         )}
