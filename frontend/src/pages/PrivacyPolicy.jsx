@@ -1,175 +1,139 @@
 import { Link } from "react-router-dom";
 
-const LAST_UPDATED = "7 December 2026";
-const CONTACT_EMAIL = "your-email@example.com"; // TODO: replace with your contact email
+const LAST_UPDATED = "December 7, 2026";
+const CONTACT_EMAIL = "adityasharma8671@gmail.com";
 
 const SECTIONS = [
     {
-        id: "overview",
-        title: "1. Overview",
+        id: "introduction",
+        title: "1. Introduction",
         body: (
             <>
                 <p>
-                    CampusOS is a student dashboard for IIT (ISM) Dhanbad that brings together
-                    attendance, marks, grades, study material, a timetable and an AI assistant.
-                    This policy explains what data CampusOS and the CampusOS ARK browser extension
-                    collect, why, and the choices you have.
+                    CampusOS ARK Sync is a browser extension that helps students synchronize their
+                    academic information from the IIT (ISM) Dhanbad ARK portal to their CampusOS
+                    dashboard.
                 </p>
                 <p>
-                    CampusOS is an independent student project. It is not operated by, or
-                    endorsed by, IIT (ISM) Dhanbad.
+                    This policy explains what information the extension accesses, how it is used,
+                    and how it is handled.
                 </p>
             </>
         )
     },
     {
-        id: "collect",
-        title: "2. Information we collect",
+        id: "information",
+        title: "2. Information We Access",
         body: (
             <>
-                <h4>Account information</h4>
+                <p>With the student&apos;s action, the extension may access:</p>
                 <ul>
-                    <li>Full name, email address, admission number and branch.</li>
-                    <li>Your password, stored only as a salted hash. We never store it in plain text.</li>
-                    <li>Optional profile details: profile picture, social links (GitHub, LinkedIn, portfolio) and your public-profile setting.</li>
-                </ul>
-
-                <h4>Academic data from ARK</h4>
-                <p>
-                    When you choose to sync, the CampusOS ARK extension reads academic pages you
-                    are already signed in to on <code>ark.iitism.ac.in</code> and sends the
-                    following to CampusOS:
-                </p>
-                <ul>
-                    <li>Attendance (courses, classes held, present and absent counts).</li>
-                    <li>Marks and grade sheets (including grade-sheet PDFs, which are parsed in your browser).</li>
-                    <li>Your ARK admission number, used only to confirm it matches your CampusOS account.</li>
-                </ul>
-                <p>
-                    <strong>The extension does not read, collect or store your ARK password.</strong>{" "}
-                    It only works on ARK pages and only when you trigger a sync or verification.
-                </p>
-
-                <h4>Content you add</h4>
-                <ul>
-                    <li>Attendance targets you set for each course.</li>
-                    <li>Timetable files (PDF, JPG or PNG) and the entries you review and save.</li>
-                    <li>Study Hub files and folders you upload, and any reports you submit about study material.</li>
-                    <li>Messages and quiz activity in the AI Assistant.</li>
-                </ul>
-
-                <h4>Technical data</h4>
-                <ul>
-                    <li>A refresh-token cookie that keeps you signed in, and a short-lived access token.</li>
-                    <li>Standard server logs (such as IP address and request time) used for security and debugging.</li>
+                    <li>Academic information, including attendance records, marks, grades, and course details.</li>
+                    <li>Information available through the student&apos;s authenticated ARK portal session.</li>
+                    <li>Browser tab information required to identify and communicate with ARK portal tabs.</li>
                 </ul>
             </>
         )
     },
     {
         id: "use",
-        title: "3. How we use your information",
+        title: "3. How We Use Information",
         body: (
-            <ul>
-                <li>To sign you in and keep your account secure.</li>
-                <li>To show your attendance, marks, grades and CGPA, and calculate targets.</li>
-                <li>To extract your timetable and show today&apos;s classes.</li>
-                <li>To power Study Hub and the AI Assistant, including answering questions and generating quizzes from your material.</li>
-                <li>To let other students find you in Student Discovery when your profile is public.</li>
-                <li>To prevent abuse and fix problems.</li>
-            </ul>
+            <>
+                <p>The accessed information is used exclusively to:</p>
+                <ul>
+                    <li>Retrieve student-authorized academic records.</li>
+                    <li>Organize academic information by semester and academic year.</li>
+                    <li>Synchronize academic records with the student&apos;s CampusOS account.</li>
+                    <li>Display synchronized information on the CampusOS dashboard.</li>
+                </ul>
+            </>
         )
     },
     {
         id: "sharing",
-        title: "4. Who we share data with",
+        title: "4. Data Sharing",
         body: (
             <>
-                <p>We do not sell your personal data and we do not use it for advertising. We share data only with the service providers needed to run CampusOS:</p>
-                <ul>
-                    <li><strong>Google Gemini API</strong>: your timetable files, AI Assistant messages and study material text are sent to Google to extract timetable entries, answer questions and generate quizzes.</li>
-                    <li><strong>Cloudinary</strong>: stores uploaded files such as your profile picture, timetable and Study Hub files.</li>
-                    <li><strong>MongoDB database host</strong>: stores your account and academic records.</li>
-                    <li><strong>Hosting providers</strong>: serve the website and API.</li>
-                </ul>
                 <p>
-                    <strong>Public profile:</strong> if your profile is public, your name, branch,
-                    profile picture and social links can be seen by other signed-in students and
-                    through your public profile link. You can switch this off in Settings.
+                    Academic information synchronized through the extension is transmitted to
+                    CampusOS services to provide the requested dashboard functionality.
                 </p>
-                <p>We may disclose data if required by law.</p>
+                <p>We do not sell student academic information or use it for advertising.</p>
             </>
         )
     },
     {
-        id: "extension",
-        title: "5. Browser extension",
-        body: (
-            <ul>
-                <li>It requests access only to <code>https://ark.iitism.ac.in/*</code> and the CampusOS website, plus the <code>tabs</code> permission to find the ARK tab.</li>
-                <li>It does not track your browsing, read other websites or run in the background to collect data.</li>
-                <li>Data it reads is sent only to the CampusOS servers, over HTTPS, to your own account.</li>
-                <li>You can remove the extension at any time from your browser&apos;s extension settings.</li>
-            </ul>
-        )
-    },
-    {
-        id: "retention",
-        title: "6. Storage and retention",
+        id: "security",
+        title: "5. Data Storage and Security",
         body: (
             <>
                 <p>
-                    We keep your data while your account is active. Study Hub files you remove are
-                    marked for deletion and then cleaned up from storage by a background job.
-                    When you delete your account, we delete your personal data, except where we
-                    must keep something for security or legal reasons.
+                    Academic information may be stored in the CampusOS backend to support dashboard
+                    functionality.
                 </p>
                 <p>
-                    Data is sent over HTTPS and passwords are hashed. No system is perfectly
-                    secure, so we cannot guarantee absolute security.
+                    We take reasonable measures to protect information against unauthorized access,
+                    alteration, or disclosure.
                 </p>
             </>
         )
     },
     {
-        id: "rights",
-        title: "7. Your choices and rights",
+        id: "control",
+        title: "6. User Control",
         body: (
-            <ul>
-                <li>View and update your profile details in Profile and Settings.</li>
-                <li>Make your profile private at any time.</li>
-                <li>Change or delete attendance targets, timetable entries and study files you uploaded.</li>
-                <li>Request a copy of your data, a correction, or deletion of your account by emailing us.</li>
-                <li>Uninstall the extension to stop all ARK syncing.</li>
-            </ul>
+            <>
+                <p>
+                    Students initiate synchronization and should only synchronize their own
+                    academic information.
+                </p>
+                <p>
+                    Students can stop using the extension at any time. They may contact us to
+                    request information about their stored data or request its deletion.
+                </p>
+            </>
         )
     },
     {
-        id: "children",
-        title: "8. Children",
+        id: "third-party",
+        title: "7. Third-Party Services",
         body: (
             <p>
-                CampusOS is meant for university students and is not directed at children under 13.
+                The extension interacts with the IIT (ISM) Dhanbad ARK portal and CampusOS
+                services. Their respective privacy practices may also apply.
             </p>
         )
     },
     {
         id: "changes",
-        title: "9. Changes to this policy",
+        title: "8. Changes to This Policy",
         body: (
             <p>
-                We may update this policy as CampusOS changes. The &quot;Last updated&quot; date
-                above will change, and for significant changes we will notify you in the app.
+                This policy may be updated when the extension&apos;s functionality or data
+                practices change. Updates will be published on this page.
             </p>
         )
     },
     {
         id: "contact",
-        title: "10. Contact",
+        title: "9. Contact",
+        body: (
+            <>
+                <p>For privacy-related questions or data deletion requests, contact:</p>
+                <p>
+                    Email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+                </p>
+            </>
+        )
+    },
+    {
+        id: "disclaimer",
+        title: "10. Disclaimer",
         body: (
             <p>
-                Questions or requests about your data? Email{" "}
-                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+                CampusOS ARK Sync is an independent student-developed project. It is not
+                officially affiliated with, endorsed by, or maintained by IIT (ISM) Dhanbad.
             </p>
         )
     }
@@ -185,7 +149,7 @@ const PrivacyPolicy = () => (
             <header className="pp-head">
                 <p className="pp-eyebrow">{"// legal"}</p>
                 <h1>
-                    <span className="pp-grad">Privacy</span> Policy
+                    <span className="pp-grad">Privacy</span> Policy – CampusOS ARK Sync
                 </h1>
                 <p className="pp-updated">Last updated: {LAST_UPDATED}</p>
             </header>
