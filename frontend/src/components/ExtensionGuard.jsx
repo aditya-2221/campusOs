@@ -35,14 +35,15 @@ const PHASE = {
         eyebrow: "// extension not found",
         title: "Welcome to CampusOS",
         subtitle:
-            "Install the CampusOS ARK extension to continue. It connects your academic dashboard with the official ARK portal.",
+            "Install the CampusOS ARK extension first, then log in to the ARK portal in another tab. The extension connects your dashboard with ARK and syncs your attendance, grades and marks.",
         chip: "not detected",
         tone: "amber"
     },
     restore: {
         eyebrow: "// extension connected",
         title: "Restoring your session...",
-        subtitle: "Extension found. Signing you back in.",
+        subtitle:
+            "Extension found. Signing you back in. To sync attendance, grades and marks, keep a tab with ARK logged in open.",
         chip: "connected",
         tone: "green"
     }
@@ -56,7 +57,7 @@ const LOGS = {
     missing: [
         { kind: "cmd", text: "$ campusos --find-extension" },
         { kind: "bad", text: "> no response from extension" },
-        { kind: "dim", text: "> install it, then check again" }
+        { kind: "dim", text: "> install it, log in to ark, then check again" }
     ],
     restore: [
         { kind: "cmd", text: "$ campusos --find-extension" },
@@ -325,7 +326,7 @@ const ExtensionGuard = ({ children }) => {
                                 <>
                                     <div className="eg-actions">
                                         <a
-                                            href="YOUR_CHROME_WEB_STORE_URL"
+                                            href="https://chromewebstore.google.com/detail/dfpoapejeogbgekgkigfhblappndpccg"
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="eg-btn eg-btn-primary"
@@ -357,6 +358,14 @@ const ExtensionGuard = ({ children }) => {
                                             <ShieldCheck size={15} />
                                             <span>
                                                 The extension only runs on ark.iitism.ac.in.
+                                            </span>
+                                        </li>
+                                        <li className="eg-note">
+                                            <GraduationCap size={15} />
+                                            <span>
+                                                Attendance, grades and marks sync only while a
+                                                tab with ARK logged in is open. Log in to ARK
+                                                after installing the extension.
                                             </span>
                                         </li>
                                     </ul>
@@ -505,10 +514,12 @@ const ExtensionGuard = ({ children }) => {
 
                                 <div className="eg-card eg-spot eg-setup-card" style={{ animationDelay: "380ms" }}>
                                     <span className="eg-num is-cyan">3</span>
-                                    <h3>Check again</h3>
+                                    <h3>Check again, then log in to ARK</h3>
                                     <p>
-                                        Come back to this tab and run the check. CampusOS
-                                        continues as soon as it finds the extension.
+                                        Come back to this tab and run the check. Then log in
+                                        to ARK in another tab and keep it open, since your
+                                        attendance, grades and marks sync only while an
+                                        ARK-logged-in tab is open.
                                     </p>
                                 </div>
                             </div>
