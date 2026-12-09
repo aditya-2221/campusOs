@@ -1,4 +1,4 @@
-import api, { setAccessToken } from "./api";
+import api, { setAccessToken, refreshAccessToken as sharedRefresh } from "./api";
 
 // REGISTER
 export const registerUser = async (userData) => {
@@ -26,13 +26,9 @@ export const getCurrentUser = async () => {
 };
 
 // REFRESH ACCESS TOKEN
-export const refreshAccessToken = async () => {
-    const { data } = await api.post("/auth/refresh");
-
-    setAccessToken(data.accessToken);
-
-    return data.accessToken;
-};
+// Uses the shared in-flight refresh from api.js so concurrent callers
+// (page load + 401 retries) never fire parallel refresh requests.
+export const refreshAccessToken = () => sharedRefresh();
 
 // LOGOUT
 export const logoutUser = async () => {

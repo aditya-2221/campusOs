@@ -34,10 +34,25 @@ const hashToken = (token) => {
     return crypto.createHash("sha256").update(token).digest("hex");
 };
 
+// Turn "30d" / "12h" / "15m" / "60s" (or plain seconds) into milliseconds,
+// so the cookie lifetime always matches REFRESH_TOKEN_EXPIRY.
+const durationToMs = (value, fallbackMs) => {
+    const match = /^(\d+)\s*([smhd]?)$/i.exec(String(value ?? "").trim());
+
+    if (!match) return fallbackMs;
+
+    const units = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+
+    return Number(match[1]) * units[(match[2] || "s").toLowerCase()];
+};
+
 const setRefreshCookie = (res, token) => {
     res.cookie("campusos_refresh", token, {
         ...refreshCookieOptions,
-        maxAge: 7 * 24 * 60 * 60 * 1000
+        maxAge: durationToMs(
+            process.env.REFRESH_TOKEN_EXPIRY || "7d",
+            7 * 24 * 60 * 60 * 1000
+        )
     });
 };
 
