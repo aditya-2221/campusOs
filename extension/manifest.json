@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CampusOS ARK Sync",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Sync student-authorized academic data from ARK to CampusOS",
   "permissions": [
     "tabs"
