@@ -347,6 +347,17 @@ const MarksTab = ({ academicYear }) => {
     const countDecimals = (value) =>
         Number.isInteger(Number(value)) ? 0 : 2;
 
+    const getLabTotal = (course) => {
+        const components = course.components || [];
+        const published = components.filter((c) => c.status === "published");
+
+        return {
+            secured: published.reduce((sum, c) => sum + c.obtainedMarks, 0),
+            evaluated: published.reduce((sum, c) => sum + c.fullMarks, 0),
+            max: components.reduce((sum, c) => sum + c.fullMarks, 0)
+        };
+    };
+
     const renderCourse = (course, index) => {
         const isTheory =
             course.courseType?.trim().toLowerCase() === "theory";
@@ -562,9 +573,28 @@ const MarksTab = ({ academicYear }) => {
                                 </div>
                             </div>
                         ) : (
-                            <p className="mk-state mk-no-target">
-                                Marks target is available for theory courses only.
-                            </p>
+                            (() => {
+                                const total = getLabTotal(course);
+                                const isFinal = total.max > 0 && total.evaluated === total.max;
+
+                                return (
+                                    <div className="mk-lab-total">
+                                        <div className="mk-progress">
+                                            <div className="mk-progress-top">
+                                                <span>
+                                                    <FlaskConical size={13} />
+                                                    {isFinal ? "Lab total" : "Lab total so far"}
+                                                </span>
+                                                <b>
+                                                    {formatMarks(total.secured)}
+                                                    <small> / {formatMarks(total.max)}</small>
+                                                </b>
+                                            </div>
+                                            <Bar value={total.secured} max={total.max} />
+                                        </div>
+                                    </div>
+                                );
+                            })()
                         )}
                     </>
                 )}

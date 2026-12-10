@@ -214,21 +214,41 @@ export const syncMarks = async (req, res) => {
       }
     }
 
-    const normalizedCourses = courses.map((course) => ({
-      courseCode: course.courseCode.trim(),
-      courseName: course.courseName.trim(),
-      courseType: course.courseType.trim(),
-      category: course.category || "",
-      ltp: course.ltp || "",
-      subId: course.subId || "",
-      components: course.components.map((component) => ({
-        name: component.name.trim(),
-        fullMarks: component.fullMarks,
-        obtainedMarks: component.obtainedMarks,
-        status: component.status,
-      })),
-      error: course.error || null,
-    }));
+    const normalizedCourses = courses.map((course) => {
+      // Drop repeated components (same name), keeping the first occurrence.
+      const seen = new Set();
+      const components = [];
+
+      for (const component of course.components) {
+        const name = component.name.trim();
+        if (seen.has(name)) continue;
+        seen.add(name);
+
+        components.push({
+          name,
+          fullMarks: component.fullMarks,
+          obtainedMarks: component.obtainedMarks,
+          status: component.status,
+        });
+      }
+
+      if (components.length !== course.components.length) {
+        console.warn(
+          `Sync: removed ${course.components.length - components.length} duplicate components from ${course.courseCode}`
+        );
+      }
+
+      return {
+        courseCode: course.courseCode.trim(),
+        courseName: course.courseName.trim(),
+        courseType: course.courseType.trim(),
+        category: course.category || "",
+        ltp: course.ltp || "",
+        subId: course.subId || "",
+        components,
+        error: course.error || null,
+      };
+    });
 
     const normalizedRegisteredCourses = courses.map((course) => ({
       user: req.user._id,
