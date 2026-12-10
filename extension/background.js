@@ -8,9 +8,16 @@ const ARK_GRADES_URL = "https://ark.iitism.ac.in/gradeSheet";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const isArkUrl = (url = "") =>
+    url.toLowerCase().startsWith("https://ark.iitism.ac.in/");
+
+// Resolves once the tab finishes loading. ARK may redirect (for example away
+// from the grade sheet when a student has none), so landing on any ARK page
+// after the navigation started also counts. Callers check the final URL.
 const waitForTabLoad = (tabId, targetUrl) =>
     new Promise((resolve, reject) => {
         let timeout;
+        let navigationStarted = false;
 
         const cleanup = () => {
             chrome.tabs.onUpdated.removeListener(listener);
@@ -18,11 +25,20 @@ const waitForTabLoad = (tabId, targetUrl) =>
         };
 
         const listener = (updatedTabId, changeInfo, tab) => {
-            if (
-                updatedTabId === tabId &&
-                changeInfo.status === "complete" &&
-                tab.url?.startsWith(targetUrl)
-            ) {
+            if (updatedTabId !== tabId) return;
+
+            if (changeInfo.status === "loading") {
+                navigationStarted = true;
+            }
+
+            if (changeInfo.status !== "complete") return;
+
+            const reachedTarget = tab.url
+                ?.toLowerCase()
+                .startsWith(targetUrl.toLowerCase());
+
+            if (reachedTarget || (navigationStarted && isArkUrl(tab.url))) {
+                console.log("[CampusOS] ARK tab loaded:", tab.url);
                 cleanup();
                 resolve(tab);
             }
@@ -32,7 +48,7 @@ const waitForTabLoad = (tabId, targetUrl) =>
 
         timeout = setTimeout(() => {
             cleanup();
-            reject(new Error("ARK page loading timed out."));
+            reject(new Error("ARK took too long to load. Please try again."));
         }, 30000);
 
         chrome.tabs.update(tabId, { url: targetUrl }, () => {
@@ -186,8 +202,35 @@ chrome.runtime.onMessageExternal.addListener(
                     }
 
                     try {
-                        if (!arkTab.url.toLowerCase().includes("/gradesheet")) {
-                            await waitForTabLoad(arkTab.id, ARK_GRADES_URL);
+                        let loadedUrl = arkTab.url.toLowerCase();
+
+                        if (!loadedUrl.includes("/gradesheet")) {
+                            const loadedTab = await waitForTabLoad(
+                                arkTab.id,
+                                ARK_GRADES_URL
+                            );
+
+                            loadedUrl = (loadedTab.url || "").toLowerCase();
+                        }
+
+                        // ARK sent us somewhere else: no grade sheet for this
+                        // student (or the session expired).
+                        if (!loadedUrl.includes("/gradesheet")) {
+                            if (loadedUrl.includes("login")) {
+                                fail(
+                                    sendResponse,
+                                    "ARK session expired. Please log in again."
+                                );
+                            } else {
+                                sendResponse({
+                                    success: false,
+                                    terminal: true,
+                                    noRecords: true,
+                                    message: "No records found."
+                                });
+                            }
+
+                            return;
                         }
 
                         const result = await sendToTab(arkTab.id, {

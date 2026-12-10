@@ -11,25 +11,26 @@ import aiRoutes from "./routes/ai.routes.js";
 import quizRoutes from "./routes/quiz.routes.js";
 import profileRoutes from "./routes/profile.routes.js";
 import timetableRoutes from "./routes/timetable.routes.js";
+import examScheduleRoutes from "./routes/examSchedule.routes.js";
 
 const app = express();
 
 const allowedOrigins = [
     "http://localhost:5173",
-    "https://campus-os-lilac.vercel.app",
-];
+    process.env.CLIENT_URL
+].filter(Boolean);
 
 app.use(cors({
     origin: (origin, callback) => {
         if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
+            callback(null, true);
+        } else {
+            callback(new Error("Not allowed by CORS"));
         }
-
-        return callback(new Error("Not allowed by CORS"));
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization"]
 }));
 
 app.use(express.json());
@@ -52,5 +53,6 @@ app.use("/api/v1/ai", aiRoutes);
 app.use("/api/v1/quiz", quizRoutes);
 app.use("/api/v1/profile", profileRoutes);
 app.use("/api/v1/timetable", timetableRoutes);
+app.use("/api/v1/exam-schedule", examScheduleRoutes);
 export default app;
 

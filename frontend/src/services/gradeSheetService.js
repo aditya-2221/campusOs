@@ -126,6 +126,10 @@ export const syncGradeSheet = async (onProgress = () => {}) => {
         type: "AUTO_SYNC_GRADES"
     });
 
+    if (startResponse?.noRecords) {
+        throw noRecordsError(startResponse.message);
+    }
+
     if (!startResponse?.success) {
         throw new Error(
             startResponse?.message ||

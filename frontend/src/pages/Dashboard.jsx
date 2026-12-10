@@ -16,6 +16,7 @@ import {
 import { getGradeSheets } from "../services/gradeSheetService";
 
 import TimetableReviewModal from "../components/TimetableReviewModal";
+import ExamScheduleCard from "../components/ExamScheduleCard";
 
 import {
     uploadTimetable,
@@ -1624,7 +1625,8 @@ const Dashboard = () => {
 
                                     </section>
 
-                                    
+                                    {/* Exam schedule */}
+                                    <ExamScheduleCard />
                                 </div>
                             </div>
                         )}
