@@ -217,6 +217,7 @@ export default function GradesTab({ academicYear }) {
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [progress, setProgress] = useState("");
+    const [noRecords, setNoRecords] = useState(false);
 
     // Load saved grade sheets.
     const loadData = useCallback(async () => {
@@ -370,6 +371,7 @@ export default function GradesTab({ academicYear }) {
         setSyncing(true);
         setError("");
         setNotice("");
+        setNoRecords(false);
 
         try {
             const result = await syncGradeSheet(setProgress);
@@ -381,11 +383,16 @@ export default function GradesTab({ academicYear }) {
 
             await loadData();
         } catch (err) {
-            setError(
-                err.response?.data?.message ||
-                err.message ||
-                "Grade-sheet sync failed."
-            );
+            if (err.noRecords) {
+                // Nothing on ARK to import: show an empty state, not an error.
+                setNoRecords(true);
+            } else {
+                setError(
+                    err.response?.data?.message ||
+                    err.message ||
+                    "Grade-sheet sync failed."
+                );
+            }
         } finally {
             setSyncing(false);
             setProgress("");
@@ -526,6 +533,12 @@ export default function GradesTab({ academicYear }) {
                 </div>
             )}
 
+            {noRecords && (
+                <div className="gd-info" role="status">
+                    <span>ℹ</span> No records found.
+                </div>
+            )}
+
             {/* ---------- TREND CHART ---------- */}
             <GradeTrendChart gradeSheets={gradeSheets} />
 
@@ -550,9 +563,9 @@ export default function GradesTab({ academicYear }) {
                 ) : semesters.length === 0 ? (
                     <div className="gd-panel-body">
                         <p className="gd-state">
-                            No grade sheet found yet. Open your
-                            ARK grade sheet page and sync it to
-                            import your results.
+                            {noRecords
+                                ? "No records found."
+                                : "No grade sheet found yet. Open your ARK grade sheet page and sync it to import your results."}
                         </p>
                     </div>
                 ) : (
@@ -888,6 +901,11 @@ const styles = `
 .gd-gstat-text small { color: rgba(226,232,240,0.4); font-size: 11px; }
 .gd-gstat-big { font: 700 26px 'JetBrains Mono', ui-monospace, monospace; line-height: 1.1; }
 
+.gd-info {
+    display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 10px;
+    color: #c4b5fd; background: rgba(124,58,237,0.1); border: 1px solid rgba(124,58,237,0.3);
+    font-size: 12.5px;
+}
 .gd-error {
     display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 10px;
     color: #fca5a5; background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.25);
@@ -1086,4 +1104,3 @@ const styles = `
     .gd-gstat:hover, .gd-result:hover, .gd-pick:hover, .gd-sync:hover:not(:disabled) { transform: none; }
 }
 `;
-

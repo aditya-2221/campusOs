@@ -4,6 +4,11 @@ console.log("Current ARK page:", window.location.href);
 const CAMPUSOS_ATTENDANCE_KEY = "campusOS_attendance_fetch";
 const CAMPUSOS_MARKS_KEY = "campusOS_marks_fetch";
 const CAMPUSOS_GRADE_KEY = "campusOS_grade_fetch";
+const CAMPUSOS_GRADE_STARTED_KEY = "campusOS_grade_started_at";
+
+// If a grade sync has been "running" longer than this, treat it as failed
+// (e.g. the page reloaded mid-run and the async job was lost).
+const GRADE_STALE_AFTER_MS = 90000;
 
 // Read the signed-in user's admission number from the ARK page.
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -193,8 +198,39 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 
+// ---------------------------------------------------------------------------
+// Grade Sheet
+//
+// Phases written to sessionStorage (CAMPUSOS_GRADE_KEY):
+//   running     -> work in progress (non-terminal)
+//   completed   -> PDF fetched (parsing may still be running)
+//   no_records  -> nothing to show (terminal)
+//   failed      -> real error (terminal)
+//
+// GET_GRADE_RESULTS always includes `terminal: true/false` so the frontend
+// knows when to stop polling.
+// ---------------------------------------------------------------------------
 
-// Start Grade Sheet PDF extraction and return its result.
+class NoRecordsError extends Error {
+    constructor(message = "No grade records found.") {
+        super(message);
+        this.noRecords = true;
+    }
+}
+
+const setGradeState = (state) =>
+    sessionStorage.setItem(CAMPUSOS_GRADE_KEY, JSON.stringify(state));
+
+const setGradeParsed = (value) =>
+    sessionStorage.setItem("campusOS_grade_parsed", JSON.stringify(value));
+
+const readJSON = (key) => {
+    try {
+        return JSON.parse(sessionStorage.getItem(key));
+    } catch (_) {
+        return null;
+    }
+};
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
@@ -204,6 +240,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (location.pathname.toLowerCase() !== "/gradesheet") {
             sendResponse({
                 success: false,
+                terminal: true,
                 message: "Open the ARK Grade Sheet page first."
             });
             return;
@@ -212,32 +249,40 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (!document.querySelector(".user-panel")) {
             sendResponse({
                 success: false,
+                terminal: true,
                 message: "ARK session not detected. Please log in to ARK."
             });
             return;
         }
 
-        // Clear previous results.
-        sessionStorage.removeItem(CAMPUSOS_GRADE_KEY);
-        sessionStorage.removeItem("campusOS_grade_parsed");
-        sessionStorage.removeItem("campusOS_parsed_grades");
-
-        // Confirm fetcher availability.
         if (typeof window.campusOSFetchGradeSheet !== "function") {
             sendResponse({
                 success: false,
+                terminal: true,
                 message: "Grade fetcher is not loaded. Reload the ARK page."
             });
             return;
         }
 
-        // Acknowledge the request immediately.
+        // Clear previous results and mark this run as started.
+        sessionStorage.removeItem("campusOS_grade_parsed");
+        sessionStorage.removeItem("campusOS_parsed_grades");
+
+        sessionStorage.setItem(
+            CAMPUSOS_GRADE_STARTED_KEY,
+            String(Date.now())
+        );
+
+        setGradeState({
+            phase: "running",
+            startedAt: new Date().toISOString()
+        });
+
         sendResponse({
             success: true,
             message: "Grade Sheet extraction started."
         });
 
-        // Run the remaining workflow asynchronously.
         (async () => {
             try {
                 // 1. Find the B.tech button.
@@ -256,7 +301,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 });
 
                 if (!btechButton) {
-                    throw new Error("B.tech button not found.");
+                    throw new NoRecordsError("No B.Tech grade records found.");
                 }
 
                 // 2. Click B.tech.
@@ -267,38 +312,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 let form = null;
 
                 for (let attempt = 0; attempt < 40; attempt++) {
-                    form = [...document.forms].find(form =>
-                        form.action.includes("/view-grade-pdf")
+                    form = [...document.forms].find(f =>
+                        f.action.includes("/view-grade-pdf")
                     );
 
                     if (form) break;
 
-                    await new Promise(resolve =>
-                        setTimeout(resolve, 500)
-                    );
+                    await new Promise(resolve => setTimeout(resolve, 500));
                 }
 
                 if (!form) {
-                    throw new Error(
-                        "Grade Sheet form did not appear after clicking B.tech."
-                    );
+                    throw new NoRecordsError("No grade records found.");
                 }
 
                 console.log("[CampusOS] Grade Sheet form detected.");
 
                 // 4. Fetch the PDF.
-                const fetchResult =
-                    await window.campusOSFetchGradeSheet();
+                const fetchResult = await window.campusOSFetchGradeSheet();
 
                 if (!fetchResult?.success) {
+                    if (fetchResult?.noRecords) throw new NoRecordsError();
+
                     throw new Error(
                         fetchResult?.error || "PDF fetching failed."
                     );
                 }
 
-                const pdfState = JSON.parse(
-                    sessionStorage.getItem(CAMPUSOS_GRADE_KEY)
-                );
+                const pdfState = readJSON(CAMPUSOS_GRADE_KEY);
 
                 if (!pdfState?.pdfBase64) {
                     throw new Error("Fetched Grade Sheet PDF not found.");
@@ -313,12 +353,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     pdfState.pdfBase64
                 );
 
-                sessionStorage.setItem(
-                    "campusOS_grade_parsed",
-                    JSON.stringify(parsed)
-                );
+                setGradeParsed(parsed);
 
                 if (!parsed?.success) {
+                    if (parsed?.noRecords) throw new NoRecordsError();
+
                     throw new Error(
                         parsed?.error || "Grade Sheet parsing failed."
                     );
@@ -330,18 +369,26 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 );
 
             } catch (error) {
-                console.error(
-                    "[CampusOS] Grade extraction failed:",
-                    error
+                const noRecords = error.noRecords === true;
+
+                console.warn(
+                    "[CampusOS] Grade extraction stopped:",
+                    error.message
                 );
 
-                sessionStorage.setItem(
-                    "campusOS_grade_parsed",
-                    JSON.stringify({
-                        success: false,
-                        error: error.message
-                    })
-                );
+                // Always write a TERMINAL state so the frontend stops polling.
+                setGradeState({
+                    success: false,
+                    phase: noRecords ? "no_records" : "failed",
+                    noRecords,
+                    error: error.message
+                });
+
+                setGradeParsed({
+                    success: false,
+                    noRecords,
+                    error: error.message
+                });
             }
         })();
 
@@ -352,59 +399,119 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // GET GRADE SHEET RESULTS
     if (message.type === "GET_GRADE_RESULTS") {
         try {
-            const state = JSON.parse(
-                sessionStorage.getItem(CAMPUSOS_GRADE_KEY)
-            );
+            const state = readJSON(CAMPUSOS_GRADE_KEY);
 
             if (!state) {
                 sendResponse({
                     success: false,
+                    terminal: false,
                     message: "Grade Sheet extraction has not started.",
                     phase: "not_started"
                 });
                 return;
             }
 
-            if (state.phase !== "completed") {
+            // Terminal: nothing found.
+            if (state.phase === "no_records" || state.noRecords) {
                 sendResponse({
                     success: false,
-                    message:
-                        state.error ||
-                        "Grade Sheet extraction is not completed.",
-                    phase: state.phase
+                    terminal: true,
+                    noRecords: true,
+                    phase: "no_records",
+                    message: "No records found."
                 });
                 return;
             }
 
-            const parsedState = JSON.parse(
-                sessionStorage.getItem("campusOS_grade_parsed")
-            );
+            // Terminal: real error.
+            if (state.phase === "failed") {
+                sendResponse({
+                    success: false,
+                    terminal: true,
+                    noRecords: false,
+                    phase: "failed",
+                    message: state.error || "Grade Sheet extraction failed."
+                });
+                return;
+            }
+
+            const parsedState = readJSON("campusOS_grade_parsed");
+
+            // Not finished yet. Guard against a run that silently died.
+            if (state.phase !== "completed" || !parsedState) {
+                const startedAt = Number(
+                    sessionStorage.getItem(CAMPUSOS_GRADE_STARTED_KEY)
+                );
+
+                if (
+                    startedAt &&
+                    Date.now() - startedAt > GRADE_STALE_AFTER_MS
+                ) {
+                    const error =
+                        "Grade Sheet extraction timed out. Please try again.";
+
+                    setGradeState({
+                        success: false,
+                        phase: "failed",
+                        noRecords: false,
+                        error
+                    });
+
+                    sendResponse({
+                        success: false,
+                        terminal: true,
+                        noRecords: false,
+                        phase: "failed",
+                        message: error
+                    });
+                    return;
+                }
+
+                sendResponse({
+                    success: false,
+                    terminal: false,
+                    phase:
+                        state.phase === "completed" ? "parsing" : state.phase,
+                    message: "Grade Sheet extraction in progress."
+                });
+                return;
+            }
+
+            if (parsedState.noRecords) {
+                sendResponse({
+                    success: false,
+                    terminal: true,
+                    noRecords: true,
+                    phase: "no_records",
+                    message: "No records found."
+                });
+                return;
+            }
 
             sendResponse({
-                success: parsedState?.success === true,
+                success: parsedState.success === true,
+                terminal: true,
+                noRecords: false,
                 phase: state.phase,
                 fileName: state.fileName,
                 pdfBase64: state.pdfBase64,
                 size: state.size,
                 fetchedAt: state.fetchedAt,
-                parsed: parsedState || null,
-                parsingCompleted: parsedState?.success === true,
-                message: parsedState?.success
+                parsed: parsedState,
+                parsingCompleted: parsedState.success === true,
+                message: parsedState.success
                     ? "Grade Sheet fetched and parsed successfully."
-                    : parsedState?.error || "Grade Sheet parsing is not completed."
+                    : parsedState.error || "Grade Sheet parsing failed."
             });
 
         } catch (error) {
-            console.error(
-                "[CampusOS] Could not read grade results:",
-                error
-            );
+            console.error("[CampusOS] Could not read grade results:", error);
 
             sendResponse({
                 success: false,
+                terminal: true,
                 message: "Could not retrieve Grade Sheet results."
             });
         }
     }
 });
-

@@ -1,7 +1,9 @@
-
 import api from "./api";
 
 const EXTENSION_ID = import.meta.env.VITE_EXTENSION_ID;
+
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLL_ATTEMPTS = 60; // ~90 seconds, then stop
 
 const delay = (ms) =>
     new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,12 +25,26 @@ const sendExtensionMessage = (message) =>
                 return;
             }
 
+            if (!response) {
+                reject(
+                    new Error("No response from the CampusOS extension.")
+                );
+                return;
+            }
+
             resolve(response);
         });
     });
 
 const unwrap = (response) =>
     response?.data?.data ?? response?.data ?? response;
+
+// Error that GradesTab recognises and shows as "No records found."
+const noRecordsError = (message = "No records found.") => {
+    const error = new Error(message);
+    error.noRecords = true;
+    return error;
+};
 
 // Fetch all saved grade sheets across academic years.
 export const getGradeSheets = async () => {
@@ -57,6 +73,51 @@ export const getRegisteredCourses = async (academicYear, semester) => {
     return [];
 };
 
+// Poll the extension until the grade sync reaches a final state.
+const waitForGradeResults = async (onProgress) => {
+    for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
+        const response = await sendExtensionMessage({
+            type: "GET_GRADE_RESULTS"
+        });
+
+        // Nothing on ARK to import: stop immediately.
+        if (response.noRecords || response.phase === "no_records") {
+            throw noRecordsError(response.message);
+        }
+
+        // Final failure (also catches older extension builds without `terminal`).
+        if (
+            (response.terminal || response.phase === "failed") &&
+            !response.success
+        ) {
+            throw new Error(
+                response.message || "Grade-sheet sync failed."
+            );
+        }
+
+        // Finished and parsed.
+        if (
+            response.success &&
+            response.parsingCompleted &&
+            response.parsed?.success
+        ) {
+            return response.parsed;
+        }
+
+        onProgress(
+            response.phase === "parsing"
+                ? "Reading the ARK grade sheet..."
+                : "Extracting the ARK grade sheet..."
+        );
+
+        await delay(POLL_INTERVAL_MS);
+    }
+
+    throw new Error(
+        "Grade-sheet extraction timed out. Check the ARK grade sheet page and try again."
+    );
+};
+
 // Extract grades from ARK and sync them to CampusOS.
 export const syncGradeSheet = async (onProgress = () => {}) => {
     onProgress("Starting grade-sheet extraction from ARK...");
@@ -72,33 +133,15 @@ export const syncGradeSheet = async (onProgress = () => {}) => {
         );
     }
 
-    let parsed = null;
+    const parsed = await waitForGradeResults(onProgress);
 
-    for (let attempt = 0; attempt < 90; attempt += 1) {
-        const response = await sendExtensionMessage({
-            type: "GET_GRADE_RESULTS"
-        });
+    // Safety net: parser succeeded but produced nothing usable.
+    const hasCourses = (parsed.semesters || []).some(
+        (semester) => (semester.courses || []).length > 0
+    );
 
-        if (response?.parsingError) {
-            throw new Error(response.parsingError);
-        }
-
-        if (
-            response?.parsingCompleted &&
-            response?.parsed?.success
-        ) {
-            parsed = response.parsed;
-            break;
-        }
-
-        onProgress("Extracting and parsing the ARK grade sheet...");
-        await delay(1000);
-    }
-
-    if (!parsed) {
-        throw new Error(
-            "Grade-sheet extraction timed out. Check the ARK grade sheet page and try again."
-        );
+    if (!hasCourses) {
+        throw noRecordsError();
     }
 
     onProgress("Verifying your ARK identity...");

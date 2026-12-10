@@ -1,4 +1,3 @@
-
 (() => {
     const pdfjsLib = window.pdfjsLib;
 
@@ -87,7 +86,6 @@
                 let cgpa = null;
 
                 if (courses.length > 0) {
-                    const firstCourse = courseRegex.exec;
                     const firstMatch = section.match(courseRegex);
 
                     if (firstMatch?.length) {
@@ -96,7 +94,7 @@
                         const afterRow = section.slice(rowIndex + row.length);
 
                         const values = afterRow.match(
-                            /^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/ 
+                            /^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/
                         );
 
                         if (values) {
@@ -121,6 +119,19 @@
                 semester => semester.courses
             );
 
+            // PDF opened fine but contains no course rows.
+            if (allCourses.length === 0) {
+                const empty = {
+                    success: false,
+                    noRecords: true,
+                    error: "No grade records found.",
+                    parsedAt: new Date().toISOString()
+                };
+
+                sessionStorage.setItem(STORAGE_KEY, JSON.stringify(empty));
+                return empty;
+            }
+
             const result = {
                 success: true,
                 academicYear,
@@ -142,6 +153,7 @@
 
             return {
                 success: false,
+                noRecords: false,
                 error: error.message
             };
         }

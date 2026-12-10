@@ -33,6 +33,29 @@ const prefersReducedMotion = () =>
 const clampPct = (value) =>
     Math.min(100, Math.max(0, Number(value) || 0));
 
+// Total for a lab course, calculated from its components.
+const getLabTotal = (course) => {
+    const components = course.components || [];
+    const published = components.filter(
+        (component) => component.status === "published"
+    );
+
+    return {
+        secured: published.reduce(
+            (sum, component) => sum + component.obtainedMarks,
+            0
+        ),
+        evaluated: published.reduce(
+            (sum, component) => sum + component.fullMarks,
+            0
+        ),
+        max: components.reduce(
+            (sum, component) => sum + component.fullMarks,
+            0
+        )
+    };
+};
+
 // Animated number counter (animates from the previous value).
 const CountUp = ({ value, decimals = 0, duration = 900 }) => {
     const [display, setDisplay] = useState(0);
@@ -347,17 +370,6 @@ const MarksTab = ({ academicYear }) => {
     const countDecimals = (value) =>
         Number.isInteger(Number(value)) ? 0 : 2;
 
-    const getLabTotal = (course) => {
-        const components = course.components || [];
-        const published = components.filter((c) => c.status === "published");
-
-        return {
-            secured: published.reduce((sum, c) => sum + c.obtainedMarks, 0),
-            evaluated: published.reduce((sum, c) => sum + c.fullMarks, 0),
-            max: components.reduce((sum, c) => sum + c.fullMarks, 0)
-        };
-    };
-
     const renderCourse = (course, index) => {
         const isTheory =
             course.courseType?.trim().toLowerCase() === "theory";
@@ -367,6 +379,12 @@ const MarksTab = ({ academicYear }) => {
         const targetValue = getTarget(course.courseCode);
         const markerValue = drafts[course.courseCode] ?? targetValue;
         const hasProgress = Number.isFinite(Number(progress.securedMarks));
+
+        const labTotal = !isTheory ? getLabTotal(course) : null;
+        const labFinal =
+            labTotal &&
+            labTotal.max > 0 &&
+            labTotal.evaluated === labTotal.max;
 
         return (
             <article
@@ -445,6 +463,31 @@ const MarksTab = ({ academicYear }) => {
                                     )}
                                 </div>
                             ))}
+
+                            {labTotal && (
+                                <div className="mk-comp mk-comp-total">
+                                    <div className="mk-comp-top">
+                                        <span className="mk-comp-name">
+                                            <FlaskConical size={12} />
+                                            {labFinal ? "Lab total" : "Lab total so far"}
+                                        </span>
+                                        <span className="mk-comp-max">
+                                            Out of {formatMarks(labTotal.max)}
+                                        </span>
+                                    </div>
+
+                                    <strong className="mk-comp-score">
+                                        {formatMarks(labTotal.secured)}
+                                        <small> / {formatMarks(labTotal.max)}</small>
+                                    </strong>
+
+                                    <Bar
+                                        value={labTotal.secured}
+                                        max={labTotal.max}
+                                        tone="green"
+                                    />
+                                </div>
+                            )}
                         </div>
 
                         {isTheory ? (
@@ -572,30 +615,7 @@ const MarksTab = ({ academicYear }) => {
                                     )}
                                 </div>
                             </div>
-                        ) : (
-                            (() => {
-                                const total = getLabTotal(course);
-                                const isFinal = total.max > 0 && total.evaluated === total.max;
-
-                                return (
-                                    <div className="mk-lab-total">
-                                        <div className="mk-progress">
-                                            <div className="mk-progress-top">
-                                                <span>
-                                                    <FlaskConical size={13} />
-                                                    {isFinal ? "Lab total" : "Lab total so far"}
-                                                </span>
-                                                <b>
-                                                    {formatMarks(total.secured)}
-                                                    <small> / {formatMarks(total.max)}</small>
-                                                </b>
-                                            </div>
-                                            <Bar value={total.secured} max={total.max} />
-                                        </div>
-                                    </div>
-                                );
-                            })()
-                        )}
+                        ) : null}
                     </>
                 )}
             </article>
@@ -962,6 +982,15 @@ const styles = `
 .mk-comp-score small { color: rgba(255,255,255,0.4); font-size: 12px; font-weight: 500; }
 .mk-pending { display: inline-flex; align-items: center; gap: 6px; color: #fbbf24; font-size: 13px; font-weight: 600; }
 
+/* lab total tile (4th tile in the components grid) */
+.mk-comp-total {
+    background: linear-gradient(145deg, rgba(52,211,153,0.10), transparent 75%), rgba(255,255,255,0.025);
+    border-color: rgba(52,211,153,0.28);
+}
+.mk-comp-total:hover { border-color: rgba(52,211,153,0.5); }
+.mk-comp-total .mk-comp-name { display: inline-flex; align-items: center; gap: 5px; color: #6ee7b7; }
+.mk-comp-total .mk-comp-score { color: #34d399; }
+
 /* ---------- target ---------- */
 .mk-target {
     display: grid; grid-template-columns: minmax(180px, 0.7fr) minmax(0, 1.8fr); gap: 24px; align-items: start;
@@ -1008,7 +1037,6 @@ const styles = `
 .mk-warn { color: #fcd34d; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.25); }
 
 .mk-progress-meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: rgba(255,255,255,0.48); font-size: 12px; }
-.mk-no-target { margin-top: 12px; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1100px) {

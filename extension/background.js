@@ -1,10 +1,12 @@
-
 const ALLOWED_ORIGINS = [
     "http://localhost:5173",
     "https://campus-os-lilac.vercel.app"
 ];
 const ARK_URL_PATTERN = "https://ark.iitism.ac.in/*";
 const ARK_MARKS_URL = "https://ark.iitism.ac.in/stu-marks-view";
+const ARK_GRADES_URL = "https://ark.iitism.ac.in/gradeSheet";
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const waitForTabLoad = (tabId, targetUrl) =>
     new Promise((resolve, reject) => {
@@ -41,17 +43,38 @@ const waitForTabLoad = (tabId, targetUrl) =>
         });
     });
 
-const sendToTab = async (tabId, message) => {
-    return chrome.tabs.sendMessage(tabId, message);
+// Content scripts may not be ready the instant a tab reports "complete",
+// so retry a few times before giving up.
+const sendToTab = async (tabId, message, retries = 5) => {
+    let lastError;
+
+    for (let attempt = 0; attempt < retries; attempt++) {
+        try {
+            return await chrome.tabs.sendMessage(tabId, message);
+        } catch (error) {
+            lastError = error;
+            await delay(500);
+        }
+    }
+
+    throw lastError;
 };
+
+// Every failure from here is final, so the frontend can stop polling.
+const fail = (sendResponse, message) =>
+    sendResponse({ success: false, terminal: true, message });
+
+const isArkPageUrl = (url) =>
+    url.includes("/home") ||
+    url.includes("/dashboard") ||
+    url.includes("/stu-attendance") ||
+    url.includes("/stu-marks-view") ||
+    url.includes("/gradesheet");
 
 chrome.runtime.onMessageExternal.addListener(
     (message, sender, sendResponse) => {
         if (!ALLOWED_ORIGINS.includes(sender.origin)) {
-            sendResponse({
-                success: false,
-                message: "Unauthorized origin."
-            });
+            fail(sendResponse, "Unauthorized origin.");
             return;
         }
 
@@ -112,10 +135,7 @@ chrome.runtime.onMessageExternal.addListener(
         const config = allowedMessages[message?.type];
 
         if (!config) {
-            sendResponse({
-                success: false,
-                message: "Unsupported message type."
-            });
+            fail(sendResponse, "Unsupported message type.");
             return;
         }
 
@@ -126,25 +146,12 @@ chrome.runtime.onMessageExternal.addListener(
                 // Marks sync can start from the ARK dashboard or another
                 // authenticated ARK page.
                 if (message.type === "AUTO_SYNC_MARKS") {
-                    arkTab = tabs.find((tab) => {
-                        if (!tab.url) return false;
-
-                        const url = tab.url.toLowerCase();
-
-                        return (
-                            url.includes("/home") ||
-                            url.includes("/dashboard") ||
-                            url.includes("/stu-attendance") ||
-                            url.includes("/stu-marks-view") ||
-                            url.includes("/gradesheet")
-                        );
-                    });
+                    arkTab = tabs.find((tab) =>
+                        tab.url && isArkPageUrl(tab.url.toLowerCase())
+                    );
 
                     if (!arkTab?.id) {
-                        sendResponse({
-                            success: false,
-                            message: "Open ARK and log in first."
-                        });
+                        fail(sendResponse, "Open ARK and log in first.");
                         return;
                     }
 
@@ -154,10 +161,7 @@ chrome.runtime.onMessageExternal.addListener(
                             "[CampusOS] Navigating ARK to View Marks..."
                         );
 
-                        await waitForTabLoad(
-                            arkTab.id,
-                            ARK_MARKS_URL
-                        );
+                        await waitForTabLoad(arkTab.id, ARK_MARKS_URL);
                     }
 
                     // Start extraction after the marks page has loaded.
@@ -172,49 +176,36 @@ chrome.runtime.onMessageExternal.addListener(
 
                 // Automatically navigate to ARK Grade Sheet and start extraction.
                 if (message.type === "AUTO_SYNC_GRADES") {
-                    const arkTab = tabs.find((tab) => {
-                        if (!tab.url) return false;
-
-                        const url = tab.url.toLowerCase();
-
-                        return (
-                            url.includes("/home") ||
-                            url.includes("/dashboard") ||
-                            url.includes("/stu-attendance") ||
-                            url.includes("/stu-marks-view") ||
-                            url.includes("/gradesheet")
-                        );
-                    });
+                    arkTab = tabs.find((tab) =>
+                        tab.url && isArkPageUrl(tab.url.toLowerCase())
+                    );
 
                     if (!arkTab?.id) {
-                        sendResponse({
-                            success: false,
-                            message: "Open ARK and log in first."
-                        });
+                        fail(sendResponse, "Open ARK and log in first.");
                         return;
                     }
 
                     try {
-                        const targetUrl = "https://ark.iitism.ac.in/gradeSheet";
-
                         if (!arkTab.url.toLowerCase().includes("/gradesheet")) {
-                            await waitForTabLoad(arkTab.id, targetUrl);
+                            await waitForTabLoad(arkTab.id, ARK_GRADES_URL);
                         }
 
-                        const result = await chrome.tabs.sendMessage(
-                            arkTab.id,
-                            { type: "START_AUTO_GRADE_FETCH" }
-                        );
+                        const result = await sendToTab(arkTab.id, {
+                            type: "START_AUTO_GRADE_FETCH"
+                        });
 
                         sendResponse(result);
 
                     } catch (error) {
-                        console.error("[CampusOS] Grade Sheet navigation error:", error);
+                        console.error(
+                            "[CampusOS] Grade Sheet navigation error:",
+                            error
+                        );
 
-                        sendResponse({
-                            success: false,
-                            message: error.message || "Could not open ARK Grade Sheet."
-                        });
+                        fail(
+                            sendResponse,
+                            error.message || "Could not open ARK Grade Sheet."
+                        );
                     }
 
                     return;
@@ -239,13 +230,7 @@ chrome.runtime.onMessageExternal.addListener(
                         return url.includes("/gradesheet");
                     }
 
-                    return (
-                        url.includes("/home") ||
-                        url.includes("/dashboard") ||
-                        url.includes("/stu-attendance") ||
-                        url.includes("/stu-marks-view") ||
-                        url.includes("/gradesheet")
-                    );
+                    return isArkPageUrl(url);
                 });
 
                 if (!arkTab?.id) {
@@ -259,10 +244,7 @@ chrome.runtime.onMessageExternal.addListener(
                         errorMessage = "Open the ARK Grade Sheet page first.";
                     }
 
-                    sendResponse({
-                        success: false,
-                        message: errorMessage
-                    });
+                    fail(sendResponse, errorMessage);
                     return;
                 }
 
@@ -276,12 +258,11 @@ chrome.runtime.onMessageExternal.addListener(
             } catch (error) {
                 console.error("[CampusOS] ARK messaging error:", error);
 
-                sendResponse({
-                    success: false,
-                    message:
-                        error.message ||
+                fail(
+                    sendResponse,
+                    error.message ||
                         "Could not communicate with the ARK tab. Refresh ARK and try again."
-                });
+                );
             }
         });
 
