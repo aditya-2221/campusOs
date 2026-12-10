@@ -212,201 +212,165 @@ const ExamScheduleCard = () => {
     }
   };
 
-  const renderRow = (exam) => (
+  const tiles = showCompleted ? [...upcoming, ...completed] : upcoming;
+
+  const renderTile = (exam, index) => (
     <div
-      className={`ex-item ex-${countdownTone(exam.days)}`}
+      className={`exb-tile exb-${countdownTone(exam.days)} ${
+        index === 0 && exam.days >= 0 ? "is-next" : ""
+      }`}
       key={exam._id || `${exam.date}-${exam.startTime}-${exam.subject}`}
     >
-      <div className="ex-item-date">
-        <b>{formatDate(exam.date)}</b>
-        <small>{formatRange(exam)}</small>
+      <div className="exb-tile-top">
+        <span className="exb-date">{formatDate(exam.date)}</span>
+        <span className="exb-chip">{countdownLabel(exam.days)}</span>
       </div>
 
-      <div className="ex-item-main">
-        <b>{exam.subject}</b>
-        <small>
-          {[exam.subjectCode, exam.venue].filter(Boolean).join(" · ") ||
-            "Venue not specified"}
-        </small>
-      </div>
+      <b className="exb-subject" title={exam.subject}>
+        {exam.subject}
+      </b>
 
-      <span className="ex-chip">{countdownLabel(exam.days)}</span>
+      <small className="exb-meta">
+        {[exam.subjectCode, formatRange(exam), exam.venue]
+          .filter(Boolean)
+          .join(" · ")}
+      </small>
     </div>
   );
 
   return (
-    <section
-      className="panel spot ex-card"
-      style={{ animationDelay: "220ms" }}
-    >
-      <div className="panel-head">
-        <h3 className="panel-title">
+    <section className="exb spot" aria-label="Exam schedule">
+      <div className="exb-head">
+        <h3 className="exb-title">
           <CalendarCheck size={17} />
           Exam Schedule
+          {schedule?.title && (
+            <span className="exb-tag">{schedule.title}</span>
+          )}
         </h3>
 
-        <span className="panel-tag">
-          {schedule?.title ||
-            (hasEntries
-              ? `${upcoming.length} upcoming`
-              : "Not added")}
-        </span>
-      </div>
-
-      <div className="panel-body">
-        {loading && (
-          <div className="loading-line">
-            <span className="spinner" />
-            Loading exam schedule...
-          </div>
-        )}
-
-        {!loading && !hasEntries && !uploading && (
-          <div className="dropzone">
-            <span className="dropzone-icon">
-              <Upload size={22} />
-            </span>
-
-            <p className="dropzone-title">Add your exam schedule</p>
-
-            <p className="dropzone-text">
-              Upload the exam timetable PDF or photo and see every
-              exam with a countdown.
-            </p>
-
-            <div className="ex-actions ex-actions-center">
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => fileRef.current?.click()}
-              >
-                Upload exam schedule
-              </button>
-
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={openEditor}
-              >
-                Add manually
-              </button>
-            </div>
-          </div>
-        )}
-
-        {uploading && (
-          <div className="loading-line">
-            <span className="spinner" />
-            Gemini is reading your exam schedule...
-          </div>
-        )}
-
         {!loading && hasEntries && !uploading && (
-          <>
-            {nextExam && (
-              <div className="ex-next">
-                <span>Next exam</span>
-                <b>{nextExam.subject}</b>
-                <small>
-                  {formatDate(nextExam.date)} ·{" "}
-                  {countdownLabel(nextExam.days)}
-                </small>
-              </div>
-            )}
-
-            {upcoming.length > 0 ? (
-              <div className="ex-list">{upcoming.map(renderRow)}</div>
-            ) : (
-              <p className="state-text">All exams are completed. 🎉</p>
-            )}
-
+          <div className="exb-actions">
             {completed.length > 0 && (
+              <button
+                type="button"
+                className="exb-btn"
+                onClick={() => setShowCompleted((value) => !value)}
+              >
+                {showCompleted ? "Hide" : "Show"} completed (
+                {completed.length})
+              </button>
+            )}
+
+            <button type="button" className="exb-btn" onClick={openEditor}>
+              <Pencil size={13} /> Edit
+            </button>
+
+            <button
+              type="button"
+              className="exb-btn"
+              onClick={() => fileRef.current?.click()}
+            >
+              <Plus size={13} /> Replace
+            </button>
+
+            {confirmDelete ? (
               <>
                 <button
                   type="button"
-                  className="ex-link"
-                  onClick={() => setShowCompleted((value) => !value)}
+                  className="exb-btn exb-danger"
+                  onClick={handleDelete}
                 >
-                  {showCompleted ? "Hide" : "Show"} completed (
-                  {completed.length})
+                  Confirm delete
                 </button>
-
-                {showCompleted && (
-                  <div className="ex-list">
-                    {completed.map(renderRow)}
-                  </div>
-                )}
-              </>
-            )}
-
-            <div className="ex-actions">
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={openEditor}
-              >
-                <Pencil size={13} /> Edit
-              </button>
-
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading}
-              >
-                <Plus size={13} /> Replace
-              </button>
-
-              {confirmDelete ? (
-                <>
-                  <button
-                    type="button"
-                    className="ghost-btn ex-danger"
-                    onClick={handleDelete}
-                  >
-                    Confirm delete
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost-btn"
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Cancel
-                  </button>
-                </>
-              ) : (
                 <button
                   type="button"
-                  className="ghost-btn ex-danger"
-                  onClick={() => setConfirmDelete(true)}
+                  className="exb-btn"
+                  onClick={() => setConfirmDelete(false)}
                 >
-                  <Trash2 size={13} /> Remove
+                  Cancel
                 </button>
-              )}
-            </div>
-          </>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="exb-btn exb-danger"
+                onClick={() => setConfirmDelete(true)}
+                aria-label="Remove exam schedule"
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </div>
         )}
-
-        {error && (
-          <p className="ex-msg ex-msg-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        {notice && (
-          <p className="ex-msg ex-msg-ok" role="status">
-            {notice}
-          </p>
-        )}
-
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png"
-          hidden
-          onChange={handleUpload}
-        />
       </div>
+
+      {loading && (
+        <div className="exb-line">
+          <span className="exb-spin" />
+          Loading exam schedule...
+        </div>
+      )}
+
+      {uploading && (
+        <div className="exb-line">
+          <span className="exb-spin" />
+          Gemini is reading your exam schedule...
+        </div>
+      )}
+
+      {!loading && !hasEntries && !uploading && (
+        <div className="exb-empty">
+          <p>
+            <Upload size={16} />
+            Add your exam schedule to see every exam with a countdown.
+          </p>
+
+          <div className="exb-actions">
+            <button
+              type="button"
+              className="exb-btn exb-primary"
+              onClick={() => fileRef.current?.click()}
+            >
+              Upload exam schedule
+            </button>
+
+            <button type="button" className="exb-btn" onClick={openEditor}>
+              Add manually
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!loading && hasEntries && !uploading && (
+        <>
+          {tiles.length > 0 ? (
+            <div className="exb-scroll">{tiles.map(renderTile)}</div>
+          ) : (
+            <p className="exb-line">All exams are completed. 🎉</p>
+          )}
+        </>
+      )}
+
+      {error && (
+        <p className="exb-msg exb-msg-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {notice && (
+        <p className="exb-msg exb-msg-ok" role="status">
+          {notice}
+        </p>
+      )}
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png"
+        hidden
+        onChange={handleUpload}
+      />
 
       <ExamReviewModal
         isOpen={modalOpen}
@@ -423,52 +387,79 @@ const ExamScheduleCard = () => {
 };
 
 const styles = `
-.ex-card .ghost-btn { display: inline-flex; align-items: center; gap: 6px; }
+@keyframes exb-spin { to { transform: rotate(360deg); } }
 
-.ex-next {
-    display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding: 13px 15px; border-radius: 13px;
-    background: linear-gradient(145deg, rgba(124,58,237,0.16), transparent 80%), rgba(255,255,255,0.025);
-    border: 1px solid rgba(167,139,250,0.28);
+.exb {
+    position: relative; margin: 4px 0 22px; padding: 16px 18px 14px; border-radius: 16px;
+    background:
+        radial-gradient(circle at 0% 0%, rgba(124,58,237,0.14), transparent 55%),
+        rgba(255,255,255,0.025);
+    border: 1px solid rgba(167,139,250,0.22);
     font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    min-width: 0;
 }
-.ex-next span { color: #c4b5fd; font: 11px 'JetBrains Mono', ui-monospace, monospace; }
-.ex-next b { color: #f5f5f7; font-size: 15px; font-weight: 650; }
-.ex-next small { color: rgba(226,232,240,0.6); font-size: 12.5px; }
-
-.ex-list { display: flex; flex-direction: column; }
-.ex-item {
-    display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; align-items: center; gap: 14px;
-    padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,0.05);
-    font-family: 'Inter', 'Helvetica Neue', sans-serif;
+.exb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.exb-title { display: flex; align-items: center; gap: 10px; margin: 0; color: #f5f5f7; font-size: 15.5px; font-weight: 600; }
+.exb-title svg { color: #a78bfa; }
+.exb-tag {
+    padding: 3px 10px; border-radius: 9999px; color: #c4b5fd; font-size: 11.5px; font-weight: 500;
+    background: rgba(124,58,237,0.12); border: 1px solid rgba(124,58,237,0.3);
 }
-.ex-item:last-child { border-bottom: 0; }
-.ex-item-date, .ex-item-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ex-item-date b { color: #c4b5fd; font: 600 12.5px 'JetBrains Mono', ui-monospace, monospace; }
-.ex-item-main b { color: #f5f5f7; font-size: 13.5px; font-weight: 600; }
-.ex-item small { color: rgba(226,232,240,0.5); font-size: 12px; }
-.ex-item-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.ex-chip { padding: 3px 11px; border-radius: 9999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.ex-urgent .ex-chip { color: #fda4af; background: rgba(251,113,133,0.12); border: 1px solid rgba(251,113,133,0.3); }
-.ex-soon .ex-chip { color: #fcd34d; background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.3); }
-.ex-later .ex-chip { color: #93c5fd; background: rgba(37,99,235,0.14); border: 1px solid rgba(96,165,250,0.35); }
-.ex-done { opacity: 0.55; }
-.ex-done .ex-chip { color: rgba(226,232,240,0.6); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); }
+.exb-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.exb-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; cursor: pointer;
+    color: rgba(226,232,240,0.75); background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1);
+    font: 500 12px 'Inter', sans-serif; transition: transform 0.15s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.exb-btn:hover { transform: translateY(-1px); color: #fff; border-color: rgba(167,139,250,0.45); }
+.exb-primary { color: #fff; background: linear-gradient(135deg, #7c3aed, #2563eb); border-color: transparent; }
+.exb-danger { color: #fda4af; }
 
-.ex-link { align-self: flex-start; margin: 8px 0 0; padding: 0; cursor: pointer; color: #a78bfa; background: none; border: 0; font: 12.5px 'Inter', sans-serif; }
-.ex-link:hover { color: #c4b5fd; }
+.exb-scroll {
+    display: flex; gap: 12px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity;
+    scrollbar-width: thin; scrollbar-color: rgba(167,139,250,0.35) transparent;
+}
+.exb-tile {
+    flex: 0 0 auto; width: 228px; display: flex; flex-direction: column; gap: 7px; padding: 13px 14px; border-radius: 13px;
+    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+    scroll-snap-align: start; transition: transform 0.2s ease, border-color 0.2s ease;
+}
+.exb-tile:hover { transform: translateY(-2px); border-color: rgba(167,139,250,0.35); }
+.exb-tile.is-next {
+    background: linear-gradient(145deg, rgba(124,58,237,0.2), transparent 85%), rgba(255,255,255,0.03);
+    border-color: rgba(167,139,250,0.5); box-shadow: 0 0 28px -14px rgba(124,58,237,0.9);
+}
+.exb-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exb-date { color: #c4b5fd; font: 600 12px 'JetBrains Mono', ui-monospace, monospace; }
+.exb-subject { color: #f5f5f7; font-size: 13.5px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.exb-meta { color: rgba(226,232,240,0.5); font-size: 11.5px; line-height: 1.45; }
 
-.ex-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-.ex-actions-center { justify-content: center; margin-top: 6px; }
-.ex-danger { color: #fda4af; }
+.exb-chip { padding: 2px 9px; border-radius: 9999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.exb-urgent .exb-chip { color: #fda4af; background: rgba(251,113,133,0.12); border: 1px solid rgba(251,113,133,0.3); }
+.exb-soon .exb-chip { color: #fcd34d; background: rgba(251,191,36,0.12); border: 1px solid rgba(251,191,36,0.3); }
+.exb-later .exb-chip { color: #93c5fd; background: rgba(37,99,235,0.14); border: 1px solid rgba(96,165,250,0.35); }
+.exb-done { opacity: 0.5; }
+.exb-done .exb-chip { color: rgba(226,232,240,0.6); background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); }
 
-.ex-msg { margin: 12px 0 0; font: 12.5px 'Inter', sans-serif; }
-.ex-msg-error { color: #fca5a5; }
-.ex-msg-ok { color: #6ee7b7; }
+.exb-empty { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.exb-empty p { display: flex; align-items: center; gap: 10px; margin: 0; color: rgba(226,232,240,0.6); font-size: 13px; }
+.exb-empty p svg { color: #a78bfa; flex-shrink: 0; }
+
+.exb-line { display: flex; align-items: center; gap: 10px; margin: 0; color: rgba(226,232,240,0.6); font-size: 13px; }
+.exb-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(167,139,250,0.3); border-top-color: #a78bfa; animation: exb-spin 0.7s linear infinite; }
+
+.exb-msg { margin: 10px 0 0; font-size: 12.5px; }
+.exb-msg-error { color: #fca5a5; }
+.exb-msg-ok { color: #6ee7b7; }
 
 @media (max-width: 640px) {
-    .ex-item { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
-    .ex-item-date { grid-column: 1 / -1; flex-direction: row; gap: 10px; align-items: baseline; }
+    .exb { padding: 14px 12px 12px; }
+    .exb-tile { width: 200px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .exb-spin { animation-duration: 1.6s; }
+    .exb-tile, .exb-btn { transition: none; }
 }
 `;
 

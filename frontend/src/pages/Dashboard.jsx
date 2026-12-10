@@ -1296,6 +1296,9 @@ const Dashboard = () => {
 
 
 
+                        {/* Exam schedule strip (top of Overview) */}
+                        {activeTab === "overview" && <ExamScheduleCard />}
+
                         {/* ================= OVERVIEW TAB ================= */}
                         {activeTab === "overview" && (
                             <div className="ov-grid">
@@ -1625,8 +1628,6 @@ const Dashboard = () => {
 
                                     </section>
 
-                                    {/* Exam schedule */}
-                                    <ExamScheduleCard />
                                 </div>
                             </div>
                         )}
