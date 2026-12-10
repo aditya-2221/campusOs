@@ -107,9 +107,10 @@ ${list}
 COURSE FILTER RULES (these override rule 1 below):
 A. Extract an exam ONLY if it belongs to one of the registered courses above. Skip every other row of the schedule completely.
 B. Match primarily by course code, ignoring case, spaces and hyphens ("NECC 101", "necc-101" and "NECC101" are the same course).
-C. If a row has no course code, or the code is unreadable, match by course name against the list above. Only do this when the name clearly refers to the same course.
+C. A row whose code cell is empty, a dash ("-"), "N/A" or unreadable is STILL a candidate. Do not skip it: compare its course name with the names in the list above and include it when it refers to the same course. Names may differ slightly (abbreviations such as "Engg.", different capitalisation, extra punctuation).
 D. For every matched exam, set subjectCode to the registered code EXACTLY as written in the list above, and subject to the course name as printed in the document.
 E. Never output an exam for a course that is not in the list, and never invent an exam for a listed course that is not in the document. A listed course may legitimately have no exam in this document.
+F. FINAL CHECK before answering: go through the registered courses one by one. For each, search the whole document, first by code and then by name, including rows with a missing code. If you find an exam for it that is not yet in your output, add it. Only leave a course out when it truly does not appear anywhere in the document.
 `;
 };
 
