@@ -107,7 +107,8 @@ export const uploadExamSchedule = async (req, res) => {
         });
     }
 
-    return res.status(500).json({
+    // File problems (wrong document, unreadable) are the user's to fix: 422.
+    return res.status(error.statusCode || 500).json({
       success: false,
       message: error.message || "Failed to process exam schedule"
     });

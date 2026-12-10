@@ -1,5 +1,14 @@
 import { GoogleGenAI, Type } from "@google/genai";
 
+// Problems with the uploaded file itself (not server faults) use 422.
+export class ExamExtractionError extends Error {
+    constructor(message, statusCode = 422) {
+        super(message);
+        this.name = "ExamExtractionError";
+        this.statusCode = statusCode;
+    }
+}
+
 const getGeminiClient = () => {
     if (!process.env.GEMINI_API_KEY) {
         throw new Error("GEMINI_API_KEY is missing");
@@ -13,6 +22,11 @@ const getGeminiClient = () => {
 const examSchema = {
     type: Type.OBJECT,
     properties: {
+        isExamSchedule: {
+            type: Type.BOOLEAN,
+            description:
+                "True only if the document is an examination date sheet listing exams with dates. False for class timetables, syllabi, notices or anything else."
+        },
         title: {
             type: Type.STRING,
             description:
@@ -68,8 +82,8 @@ const examSchema = {
             }
         }
     },
-    required: ["title", "entries"],
-    propertyOrdering: ["title", "entries"]
+    required: ["isExamSchedule", "title", "entries"],
+    propertyOrdering: ["isExamSchedule", "title", "entries"]
 };
 
 const buildPrompt = (todayIso) => `
@@ -78,6 +92,8 @@ You are an expert exam-schedule data extraction system.
 Analyze the uploaded examination schedule. It is usually a table or list in which every row is ONE exam: a date, a time or session, a course code and a course name, and sometimes a venue.
 
 TODAY'S DATE IS ${todayIso}. Use it ONLY to pick the year when the document prints a date without a year.
+
+FIRST decide what the document is. An exam schedule lists exams with specific calendar dates. A weekly class timetable (Monday to Friday with time slots), a syllabus, a notice or an unrelated document is NOT an exam schedule. In that case set isExamSchedule to false and return an empty entries array. Never turn class periods into exams.
 
 EXTRACTION RULES:
 1. Create exactly one entry per exam. Never merge two exams and never invent one.
@@ -112,7 +128,9 @@ const TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const validateExamEntries = (entries) => {
     if (!Array.isArray(entries)) {
-        throw new Error("Gemini returned invalid exam entries");
+        throw new ExamExtractionError(
+            "Could not read the exam schedule. Please upload a clearer file."
+        );
     }
 
     const validated = [];
@@ -132,8 +150,8 @@ export const validateExamEntries = (entries) => {
                 (TIME_REGEX.test(endTime) && entry.startTime < endTime));
 
         if (!valid) {
-            throw new Error(
-                `Invalid exam entry at position ${index + 1}. Please upload a clearer exam schedule.`
+            throw new ExamExtractionError(
+                `Could not read exam ${index + 1} correctly. Please upload a clearer exam schedule.`
             );
         }
 
@@ -170,7 +188,7 @@ export const extractExamSchedule = async (fileBuffer, mimeType) => {
     ];
 
     if (!supportedTypes.includes(mimeType)) {
-        throw new Error("Unsupported exam schedule file type");
+        throw new ExamExtractionError("Unsupported exam schedule file type");
     }
 
     const model = process.env.GEMINI_MODEL;
@@ -215,11 +233,17 @@ export const extractExamSchedule = async (fileBuffer, mimeType) => {
         throw new Error("Failed to parse Gemini exam schedule response");
     }
 
+    if (parsedResponse.isExamSchedule === false) {
+        throw new ExamExtractionError(
+            "This doesn't look like an exam schedule (no exam dates found). If it's your weekly class timetable, upload it in Today's Schedule instead."
+        );
+    }
+
     const entries = validateExamEntries(parsedResponse.entries);
 
     if (entries.length === 0) {
-        throw new Error(
-            "No exams could be extracted. Please upload a clearer exam schedule."
+        throw new ExamExtractionError(
+            "No exams could be found in this file. Please upload your exam date sheet."
         );
     }
 
