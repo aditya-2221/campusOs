@@ -77,6 +77,7 @@ const ExamScheduleCard = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalEntries, setModalEntries] = useState([]);
   const [modalTitle, setModalTitle] = useState("");
+  const [modalInfo, setModalInfo] = useState(null);
 
   const [showCompleted, setShowCompleted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -136,6 +137,7 @@ const ExamScheduleCard = () => {
   const openEditor = () => {
     setModalEntries(entries.map((entry) => ({ ...entry })));
     setModalTitle(schedule?.title || "");
+    setModalInfo(null);
     setModalOpen(true);
   };
 
@@ -165,6 +167,11 @@ const ExamScheduleCard = () => {
 
       setModalEntries(response.preview || []);
       setModalTitle(response.title || "");
+      setModalInfo({
+        filtered: Boolean(response.filtered),
+        courseCount: response.registeredCourseCount || 0,
+        missingCourses: response.missingCourses || [],
+      });
       setModalOpen(true);
     } catch (err) {
       console.error("Exam schedule upload failed:", err);
@@ -375,6 +382,7 @@ const ExamScheduleCard = () => {
       <ExamReviewModal
         isOpen={modalOpen}
         title={modalTitle}
+        info={modalInfo}
         entries={modalEntries}
         onSave={handleSave}
         onCancel={() => setModalOpen(false)}

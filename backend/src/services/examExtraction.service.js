@@ -86,7 +86,34 @@ const examSchema = {
     propertyOrdering: ["isExamSchedule", "title", "entries"]
 };
 
-const buildPrompt = (todayIso) => `
+// "NECC 101", "necc-101" and "NECC101" are the same course code.
+export const normalizeCode = (code) =>
+    String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+const normalizeName = (name) =>
+    String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const buildCourseFilter = (courses) => {
+    if (!courses.length) return "";
+
+    const list = courses
+        .map((course) => `- ${course.courseCode} : ${course.courseName}`)
+        .join("\n");
+
+    return `
+STUDENT'S REGISTERED COURSES (the ONLY exams to extract):
+${list}
+
+COURSE FILTER RULES (these override rule 1 below):
+A. Extract an exam ONLY if it belongs to one of the registered courses above. Skip every other row of the schedule completely.
+B. Match primarily by course code, ignoring case, spaces and hyphens ("NECC 101", "necc-101" and "NECC101" are the same course).
+C. If a row has no course code, or the code is unreadable, match by course name against the list above. Only do this when the name clearly refers to the same course.
+D. For every matched exam, set subjectCode to the registered code EXACTLY as written in the list above, and subject to the course name as printed in the document.
+E. Never output an exam for a course that is not in the list, and never invent an exam for a listed course that is not in the document. A listed course may legitimately have no exam in this document.
+`;
+};
+
+const buildPrompt = (todayIso, courses = []) => `
 You are an expert exam-schedule data extraction system.
 
 Analyze the uploaded examination schedule. It is usually a table or list in which every row is ONE exam: a date, a time or session, a course code and a course name, and sometimes a venue.
@@ -106,7 +133,7 @@ EXTRACTION RULES:
 8. If the same course appears on two dates, output two entries.
 9. Ignore headers, instructions, signatures and notices that are not exams.
 10. title is the examination name if one is printed (for example "Mid-Semester Examination 2026"), otherwise an empty string.
-
+${buildCourseFilter(courses)}
 Before answering, check every row against the original image: each entry must match the date, time and course of exactly one printed row.
 
 Return ONLY valid JSON matching the provided schema.
@@ -180,7 +207,11 @@ export const validateExamEntries = (entries) => {
     );
 };
 
-export const extractExamSchedule = async (fileBuffer, mimeType) => {
+export const extractExamSchedule = async (
+    fileBuffer,
+    mimeType,
+    registeredCourses = []
+) => {
     const supportedTypes = [
         "application/pdf",
         "image/jpeg",
@@ -199,6 +230,15 @@ export const extractExamSchedule = async (fileBuffer, mimeType) => {
 
     const ai = getGeminiClient();
 
+    // One entry per course code; ignore blanks.
+    const courses = [
+        ...new Map(
+            registeredCourses
+                .filter((course) => normalizeCode(course.courseCode))
+                .map((course) => [normalizeCode(course.courseCode), course])
+        ).values()
+    ];
+
     const todayIso = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Kolkata"
     }).format(new Date());
@@ -212,7 +252,7 @@ export const extractExamSchedule = async (fileBuffer, mimeType) => {
                     data: fileBuffer.toString("base64")
                 }
             },
-            buildPrompt(todayIso)
+            buildPrompt(todayIso, courses)
         ],
         config: {
             temperature: 0,
@@ -239,17 +279,74 @@ export const extractExamSchedule = async (fileBuffer, mimeType) => {
         );
     }
 
-    const entries = validateExamEntries(parsedResponse.entries);
+    let entries = validateExamEntries(parsedResponse.entries);
 
-    if (entries.length === 0) {
+    if (entries.length === 0 && courses.length === 0) {
         throw new ExamExtractionError(
             "No exams could be found in this file. Please upload your exam date sheet."
         );
     }
 
+    // Safety net: the prompt already filters, but never trust the model alone.
+    // Keep only exams whose code belongs to a registered course.
+    let missingCourses = [];
+
+    if (courses.length) {
+        const byCode = new Map(
+            courses.map((course) => [normalizeCode(course.courseCode), course])
+        );
+
+        // Match by code first. If the row has no usable code, fall back to the
+        // course name (exact, ignoring case and punctuation).
+        const findCourse = (entry) => {
+            const byCodeMatch = byCode.get(normalizeCode(entry.subjectCode));
+            if (byCodeMatch) return byCodeMatch;
+
+            const name = normalizeName(entry.subject);
+            if (!name || normalizeCode(entry.subjectCode)) return null;
+
+            return (
+                courses.find(
+                    (course) => normalizeName(course.courseName) === name
+                ) || null
+            );
+        };
+
+        entries = entries
+            .map((entry) => {
+                const course = findCourse(entry);
+
+                // Use the registered code so it matches the rest of the app.
+                return course
+                    ? { ...entry, subjectCode: course.courseCode }
+                    : null;
+            })
+            .filter(Boolean);
+
+        const found = new Set(entries.map((entry) => normalizeCode(entry.subjectCode)));
+
+        missingCourses = courses
+            .filter((course) => !found.has(normalizeCode(course.courseCode)))
+            .map((course) => ({
+                courseCode: course.courseCode,
+                courseName: course.courseName
+            }));
+
+        if (entries.length === 0) {
+            throw new ExamExtractionError(
+                `None of your registered courses (${courses
+                    .map((course) => course.courseCode)
+                    .join(", ")}) were found in this exam schedule. Check that you uploaded the right file, or sync your courses again.`
+            );
+        }
+    }
+
     return {
         title: (parsedResponse.title || "").trim(),
         entries,
-        totalExtracted: entries.length
+        totalExtracted: entries.length,
+        filtered: courses.length > 0,
+        registeredCourseCount: courses.length,
+        missingCourses
     };
 };

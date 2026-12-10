@@ -41,6 +41,7 @@ const clashes = (a, b) => {
 const ExamReviewModal = ({
   isOpen,
   title = "",
+  info = null,
   entries = NO_ENTRIES,
   onSave,
   onCancel,
@@ -181,6 +182,39 @@ const ExamReviewModal = ({
             {rows.length} {rows.length === 1 ? "exam" : "exams"}
           </span>
         </div>
+
+        {info?.filtered && (
+          <div className="ex-info" role="status">
+            <Check size={15} />
+            <span>
+            Showing {rows.length} {rows.length === 1 ? "exam" : "exams"} for
+            your {info.courseCount} registered{" "}
+            {info.courseCount === 1 ? "course" : "courses"}.
+            {info.missingCourses.length > 0 && (
+              <>
+                {" "}
+                No exam found for{" "}
+                <b>
+                  {info.missingCourses
+                    .map((course) => course.courseCode)
+                    .join(", ")}
+                </b>
+                . Add it manually below if it is missing.
+              </>
+            )}
+            </span>
+          </div>
+        )}
+
+        {info && !info.filtered && (
+          <div className="ex-warn" role="status">
+            <AlertTriangle size={15} />
+            <span>
+              No registered courses found, so every exam in the file is shown.
+              Sync your ARK courses to filter automatically.
+            </span>
+          </div>
+        )}
 
         {showInvalid && invalidCount > 0 && (
           <div className="ex-alert" role="alert">
@@ -375,10 +409,12 @@ const styles = `
 }
 .ex-overlay input:focus { border-color: #7c3aed; box-shadow: 0 0 0 3px rgba(124,58,237,0.2); }
 
-.ex-alert, .ex-warn {
+.ex-alert, .ex-warn, .ex-info {
     display: flex; align-items: center; gap: 8px; margin: 8px 24px 0; padding: 9px 12px; border-radius: 10px; font-size: 12.5px;
 }
 .ex-alert { color: #fca5a5; background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.25); }
+.ex-info { color: #6ee7b7; background: rgba(52,211,153,0.08); border: 1px solid rgba(52,211,153,0.25); }
+.ex-info svg, .ex-warn svg, .ex-alert svg { flex-shrink: 0; }
 .ex-warn { color: #fcd34d; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.25); }
 
 .ex-body { flex: 1; overflow-y: auto; padding: 12px 24px 8px; display: flex; flex-direction: column; gap: 10px; }

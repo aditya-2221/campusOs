@@ -1,4 +1,5 @@
 import ExamSchedule from "../models/ExamSchedule.js";
+import Course from "../models/Course.js";
 import cloudinary from "../config/cloudinary.js";
 import {
   extractExamSchedule,
@@ -23,10 +24,16 @@ export const uploadExamSchedule = async (req, res) => {
     const userId = req.user._id;
     const isPdf = req.file.mimetype === "application/pdf";
 
-    // 1. Extract exams using Gemini
+    // The student's registered courses decide which exams are extracted.
+    const registeredCourses = await Course.find({ user: userId })
+      .select("courseCode courseName")
+      .lean();
+
+    // 1. Extract only the exams of those courses using Gemini
     const extraction = await extractExamSchedule(
       req.file.buffer,
-      req.file.mimetype
+      req.file.mimetype,
+      registeredCourses
     );
 
     // 2. Upload original file to Cloudinary
@@ -92,6 +99,9 @@ export const uploadExamSchedule = async (req, res) => {
       title: extraction.title,
       preview: extraction.entries,
       totalExtracted: extraction.totalExtracted,
+      filtered: extraction.filtered,
+      registeredCourseCount: extraction.registeredCourseCount,
+      missingCourses: extraction.missingCourses,
       originalFile: schedule.originalFile
     });
   } catch (error) {
