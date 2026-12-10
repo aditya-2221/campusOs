@@ -90,6 +90,9 @@ const examSchema = {
 export const normalizeCode = (code) =>
     String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
+const normalizeName = (name) =>
+    String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
 const buildCourseFilter = (courses) => {
     if (!courses.length) return "";
 
@@ -293,13 +296,32 @@ export const extractExamSchedule = async (
             courses.map((course) => [normalizeCode(course.courseCode), course])
         );
 
+        // Match by code first. If the row has no usable code, fall back to the
+        // course name (exact, ignoring case and punctuation).
+        const findCourse = (entry) => {
+            const byCodeMatch = byCode.get(normalizeCode(entry.subjectCode));
+            if (byCodeMatch) return byCodeMatch;
+
+            const name = normalizeName(entry.subject);
+            if (!name || normalizeCode(entry.subjectCode)) return null;
+
+            return (
+                courses.find(
+                    (course) => normalizeName(course.courseName) === name
+                ) || null
+            );
+        };
+
         entries = entries
-            .filter((entry) => byCode.has(normalizeCode(entry.subjectCode)))
-            .map((entry) => ({
-                ...entry,
+            .map((entry) => {
+                const course = findCourse(entry);
+
                 // Use the registered code so it matches the rest of the app.
-                subjectCode: byCode.get(normalizeCode(entry.subjectCode)).courseCode
-            }));
+                return course
+                    ? { ...entry, subjectCode: course.courseCode }
+                    : null;
+            })
+            .filter(Boolean);
 
         const found = new Set(entries.map((entry) => normalizeCode(entry.subjectCode)));
 
