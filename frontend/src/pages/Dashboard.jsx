@@ -17,6 +17,7 @@ import { getGradeSheets } from "../services/gradeSheetService";
 
 import TimetableReviewModal from "../components/TimetableReviewModal";
 import ExamScheduleCard from "../components/ExamScheduleCard";
+import ResyncBanner from "../components/ResyncBanner";
 
 import {
     uploadTimetable,
@@ -779,6 +780,16 @@ const Dashboard = () => {
         }
     };
 
+    // Most recent attendance sync across semesters (used by the resync banner).
+    const lastAttendanceSyncAt = attendance.reduce(
+        (latest, item) =>
+            item.syncedAt &&
+            (!latest || new Date(item.syncedAt) > new Date(latest))
+                ? item.syncedAt
+                : latest,
+        null
+    );
+
     // Currently selected semester.
     const currentSemester = attendance.find(
         (item) =>
@@ -1295,6 +1306,16 @@ const Dashboard = () => {
                         )}
 
 
+
+                        {/* Nudge to re-sync when saved attendance is old */}
+                        {(activeTab === "overview" || activeTab === "attendance") &&
+                            !loading && (
+                                <ResyncBanner
+                                    lastSyncedAt={lastAttendanceSyncAt}
+                                    syncing={syncing}
+                                    onSync={handleSync}
+                                />
+                            )}
 
                         {/* Exam schedule strip (top of Overview) */}
                         {activeTab === "overview" && <ExamScheduleCard />}
