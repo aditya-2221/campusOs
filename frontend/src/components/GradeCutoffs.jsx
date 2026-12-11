@@ -171,7 +171,7 @@ const GradeRow = ({ g, index }) => {
     );
 };
 
-export default function GradeCutoffs() {
+export default function GradeCutoffs({ currentCourses = [] }) {
     const [mine, setMine] = useState([]);
     const [pick, setPick] = useState("");
     const [marks, setMarks] = useState("");
@@ -254,7 +254,7 @@ export default function GradeCutoffs() {
 
     const copyTerm = async (t) => {
         const lines = [
-            `${searchedCode || "Course"} · ${t.term} (${t.count} reports)`,
+            `${searchedCode || "Course"} · ${t.term} (${plural(t.count, "report")})`,
             ...t.grades.map((g) => `${g.grade}: safe ${g.safe ?? "—"}, lowest ${g.lowest ?? "—"} (${g.students} students)`)
         ];
         try {
@@ -265,7 +265,10 @@ export default function GradeCutoffs() {
         }
     };
 
-    const uniqueCodes = [...new Set(mine.map((c) => c.courseCode).filter(Boolean))].slice(0, 6);
+    // Quick picks: this semester's courses (from Dashboard), else your graded ones.
+    const usingCurrent = currentCourses.length > 0;
+    const uniqueCodes = [...new Set((usingCurrent ? currentCourses : mine).map((c) => c.courseCode).filter(Boolean))].slice(0, 8);
+    const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
     const totalReports = (terms || []).reduce((sum, t) => sum + (Number(t.count) || 0), 0);
     const previewMarks = course ? (course.syncedTotal === null ? num(marks) : num(course.syncedTotal)) : null;
     const canShare = Boolean(course) && !(course.syncedTotal === null && marks === "");
@@ -312,7 +315,7 @@ export default function GradeCutoffs() {
 
                 {uniqueCodes.length > 0 && (
                     <div className="gc-quick">
-                        <span className="gc-quick-label">Your courses:</span>
+                        <span className="gc-quick-label">{usingCurrent ? "This semester:" : "Your past courses:"}</span>
                         {uniqueCodes.map((c) => (
                             <button
                                 key={c}
@@ -351,7 +354,7 @@ export default function GradeCutoffs() {
 
                     {terms?.length > 0 && (
                         <p className="gc-sub">
-                            {searchedCode || "Results"}: {terms.length} {terms.length === 1 ? "term" : "terms"}, {totalReports} reports
+                            {searchedCode || "Results"}: {plural(terms.length, "term")}, {plural(totalReports, "report")}
                         </p>
                     )}
 
@@ -361,7 +364,7 @@ export default function GradeCutoffs() {
                                 <div>
                                     <h3 className="gc-term-name">{t.term}</h3>
                                     <span className="gc-term-meta">
-                                        <Users size={13} /> {t.count} reports
+                                        <Users size={13} /> {plural(t.count, "report")}
                                     </span>
                                 </div>
                                 <button
