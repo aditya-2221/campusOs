@@ -1,5 +1,7 @@
 # CampusOS
 
+**[Live app](https://campus-os-lilac.vercel.app)** · **[Chrome extension: CampusOS ARK Sync](https://chromewebstore.google.com/detail/CampusOS%20ARK%20Sync/dfpoapejeogbgekgkigfhblappndpccg)** · **[Report an issue](https://github.com/aditya-2221/campusOs/issues)**
+
 An all-in-one academic dashboard for university students. CampusOS pulls your attendance, marks and grades from the college ARK portal (via a Chrome extension), tracks them in one place, and adds an AI assistant that can answer questions about your own academic data and your uploaded study material.
 
 > Built around **IIT (ISM) Dhanbad's ARK portal**. The extension is currently scoped to `https://ark.iitism.ac.in/*`.
@@ -10,6 +12,7 @@ An all-in-one academic dashboard for university students. CampusOS pulls your at
 - **Attendance tracking** with per-course targets and "classes needed to reach X%" calculations
 - **Marks tracking** with component-wise weightage and target-based analysis (what you still need to score)
 - **Grade sheets** with semester-wise history, SGPA/CGPA and a grade trend chart
+- **Safe score guide**: students anonymously share their total and grade for finished courses; CampusOS shows the safe score and lowest score seen for each grade, per term, once a term has at least 3 reports
 - **Academic insights** dashboard combining attendance, marks and grades
 - **Timetable upload**: upload a timetable file, AI extracts the entries, you review and edit them in a modal before saving; "today's classes" view
 
@@ -38,7 +41,8 @@ An all-in-one academic dashboard for university students. CampusOS pulls your at
 | AI | Google Gemini (`@google/genai`) for chat, embeddings and extraction |
 | Storage | Cloudinary (study files, profile pictures) |
 | Jobs | node-cron |
-| Extension | Chrome Manifest V3, pdf.js, content scripts |
+| Extension | Chrome Manifest V3, pdf.js, content scripts ([Chrome Web Store](https://chromewebstore.google.com/detail/CampusOS%20ARK%20Sync/dfpoapejeogbgekgkigfhblappndpccg)) |
+| Hosting | Vercel (frontend), Render (backend), MongoDB Atlas |
 
 ## Project Structure
 
@@ -67,7 +71,7 @@ campusOs/
 ## How It Works
 
 1. A student registers and logs in to CampusOS.
-2. They install the **CampusOS ARK Sync** extension and log in to ARK normally in their browser.
+2. They install the **[CampusOS ARK Sync](https://chromewebstore.google.com/detail/CampusOS%20ARK%20Sync/dfpoapejeogbgekgkigfhblappndpccg)** extension from the Chrome Web Store and log in to ARK normally in their browser.
 3. From CampusOS, the web app messages the extension, which reads attendance, marks and grade sheets from the ARK pages (the student's own session, nothing is sent to anyone but their CampusOS account) and returns the data to the web app, which saves it through the API.
 4. The dashboard, insights and AI assistant all work off that stored data.
 
@@ -162,6 +166,10 @@ npm run dev
 The app runs at `http://localhost:5173`.
 
 ### 4. Chrome extension
+
+**Just using CampusOS?** Install [CampusOS ARK Sync from the Chrome Web Store](https://chromewebstore.google.com/detail/CampusOS%20ARK%20Sync/dfpoapejeogbgekgkigfhblappndpccg). The published extension ID is `dfpoapejeogbgekgkigfhblappndpccg`, which is the value `VITE_EXTENSION_ID` should hold in production.
+
+**Developing the extension locally:**
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Click **Load unpacked** and select the `extension/` folder.
