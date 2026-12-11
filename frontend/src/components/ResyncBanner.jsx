@@ -25,7 +25,7 @@ const ResyncBanner = ({
   lastSyncedAt,
   syncing = false,
   onSync,
-  thresholdDays = 3,
+  thresholdDays = 1,
 }) => {
   const [dismissed, setDismissed] = useState(wasDismissedRecently);
 
