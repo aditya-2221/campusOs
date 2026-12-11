@@ -409,6 +409,7 @@ const NAV_ITEMS = [
     { id: "attendance", label: "Attendance", icon: "calendar", tab: "attendance" },
     { id: "marks", label: "Marks", icon: "bars", tab: "marks" },
     { id: "grades", label: "Grades", icon: "layers", tab: "grades" },
+    { id: "safe-score", label: "Safe Score", icon: "layers", tab: "safe-score" },
     { id: "study-hub", label: "Study Hub", icon: "book", tab: "study-hub" },
     { id: "ai-assistant", label: "AI Assistant", icon: "spark", tab: "ai-assistant" }
 ];
@@ -417,7 +418,7 @@ const VALID_DASHBOARD_TABS = [
     "overview",
     "attendance",
     "marks",
-    "grades",
+    "grades", "safe-score",
     "study-hub",
     "ai-assistant"
 ];
@@ -1256,7 +1257,7 @@ const Dashboard = () => {
                                                         ? "// grades"
                                                         : activeTab === "study-hub"
                                                             ? "// study-hub"
-                                                            : "// ai-assistant"
+                                                            : activeTab === "safe-score" ? "// safe-score" : "// ai-assistant"
                                     }
                                     speed={28}
                                     onDone={() =>
@@ -2098,11 +2099,10 @@ const Dashboard = () => {
 
                         {/* ================= GRADES TAB ================= */}
                         {activeTab === "grades" && (
-                            <>
-<GradesTab academicYear={academicYear} />
-<GradeCutoffs />
-</>
+                            <GradesTab academicYear={academicYear} />
                         )}
+
+                        {activeTab === "safe-score" && <GradeCutoffs />}
 
                         {/* ================= STUDY HUB TAB ================= */}
                         {activeTab === "study-hub" && (
