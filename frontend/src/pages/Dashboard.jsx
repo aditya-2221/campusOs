@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 
 import MarksTab from "../components/MarksTab";
 import GradesTab from "../components/GradesTab";
+import GradeCutoffs from "../components/GradeCutoffs";
 import StudyHub from "../components/StudyHub";
 import AIChat from "../components/AIChat";
 import {
@@ -2097,7 +2098,10 @@ const Dashboard = () => {
 
                         {/* ================= GRADES TAB ================= */}
                         {activeTab === "grades" && (
-                            <GradesTab academicYear={academicYear} />
+                            <>
+<GradesTab academicYear={academicYear} />
+<GradeCutoffs />
+</>
                         )}
 
                         {/* ================= STUDY HUB TAB ================= */}

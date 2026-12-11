@@ -13,6 +13,8 @@ import {
   updateMarksTarget,
 } from "../controllers/marksTarget.controller.js";
 
+import { getEligible, saveReport, getCutoffs } from "../controllers/gradeReport.controller.js";
+
 const router = express.Router();
 
 router.get("/", protect, getMarks);
@@ -23,5 +25,9 @@ router.put("/targets", protect, updateMarksTarget);
 router.get("/courses", protect, getRegisteredCourses);
 router.post("/gradesheet/sync", protect, syncGradeSheet);
 router.get("/gradesheet", protect, getGradeSheets);
+
+router.get("/cutoffs", protect, getCutoffs);
+router.get("/cutoffs/mine", protect, getEligible);
+router.post("/cutoffs", protect, saveReport);
 
 export default router;
