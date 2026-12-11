@@ -3,7 +3,7 @@ import GradeSheet from "../models/GradeSheet.js";
 import Marks from "../models/Marks.js";
 
 const ORDER = ["A+", "A", "B+", "B", "C+", "C", "D", "F"];
-const MIN_REPORTS = 3; // hide tiny samples so nobody's score is exposed
+const MIN_REPORTS = 1; // hide tiny samples so nobody's score is exposed
 
 // Courses this student has a grade for, with the synced total if complete
 const myCourses = async (userId) => {
