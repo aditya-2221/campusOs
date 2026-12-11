@@ -265,9 +265,8 @@ export default function GradeCutoffs({ currentCourses = [] }) {
         }
     };
 
-    // Quick picks: this semester's courses (from Dashboard), else your graded ones.
-    const usingCurrent = currentCourses.length > 0;
-    const uniqueCodes = [...new Set((usingCurrent ? currentCourses : mine).map((c) => c.courseCode).filter(Boolean))].slice(0, 8);
+    // Quick picks: only courses from the currently selected semester.
+    const uniqueCodes = [...new Set(currentCourses.map((c) => c.courseCode).filter(Boolean))].slice(0, 8);
     const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
     const totalReports = (terms || []).reduce((sum, t) => sum + (Number(t.count) || 0), 0);
     const previewMarks = course ? (course.syncedTotal === null ? num(marks) : num(course.syncedTotal)) : null;
@@ -315,7 +314,7 @@ export default function GradeCutoffs({ currentCourses = [] }) {
 
                 {uniqueCodes.length > 0 && (
                     <div className="gc-quick">
-                        <span className="gc-quick-label">{usingCurrent ? "This semester:" : "Your past courses:"}</span>
+                        <span className="gc-quick-label">Current courses:</span>
                         {uniqueCodes.map((c) => (
                             <button
                                 key={c}
