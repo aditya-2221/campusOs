@@ -3,7 +3,7 @@ import GradeSheet from "../models/GradeSheet.js";
 import Marks from "../models/Marks.js";
 
 const ORDER = ["A+", "A", "B+", "B", "C+", "C", "D", "F"];
-const MIN_REPORTS = 1; // hide tiny samples so nobody's score is exposed
+const MIN_REPORTS = 3; // hide tiny samples so nobody's score is exposed
 
 // Courses this student has a grade for, with the synced total if complete
 const myCourses = async (userId) => {
@@ -96,6 +96,19 @@ export const getCutoffs = async (req, res) => {
       }))
       .sort((a, b) => b.term.localeCompare(a.term));
 
+    return res.json({ success: true, data });
+  } catch (error) {
+    return fail(res, error);
+  }
+};
+
+// Courses that have reports, for search suggestions
+export const getReportedCourses = async (req, res) => {
+  try {
+    const data = await GradeReport.aggregate([
+      { $group: { _id: "$courseCode", name: { $first: "$courseName" } } },
+      { $sort: { _id: 1 } },
+    ]);
     return res.json({ success: true, data });
   } catch (error) {
     return fail(res, error);
