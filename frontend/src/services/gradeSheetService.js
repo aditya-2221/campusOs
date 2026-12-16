@@ -166,10 +166,35 @@ export const syncGradeSheet = async (onProgress = () => {}) => {
 
     onProgress("Saving grades to CampusOS...");
 
-    const { data } = await api.post("/marks/gradesheet/sync", {
-        academicYear: parsed.academicYear,
-        semesters: parsed.semesters
-    });
+    // The backend stores one grade sheet per academic year, so group the
+    // semesters by year and save each year separately.
+    const semestersByYear = new Map();
 
-    return data;
+    for (const semester of parsed.semesters || []) {
+        const year = semester.academicYear || parsed.academicYear;
+
+        if (!year || !(semester.courses || []).length) continue;
+
+        if (!semestersByYear.has(year)) {
+            semestersByYear.set(year, []);
+        }
+
+        // academicYear is only used for grouping; the backend takes it
+        // at the top level of the request.
+        const { academicYear: _year, ...semesterData } = semester;
+        semestersByYear.get(year).push(semesterData);
+    }
+
+    let lastResponse = null;
+
+    for (const [academicYear, semesters] of semestersByYear) {
+        const { data } = await api.post("/marks/gradesheet/sync", {
+            academicYear,
+            semesters
+        });
+
+        lastResponse = data;
+    }
+
+    return lastResponse;
 };

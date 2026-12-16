@@ -2102,9 +2102,7 @@ const Dashboard = () => {
                             <GradesTab academicYear={academicYear} />
                         )}
 
-                        {activeTab === "safe-score" && (
-                            <GradeCutoffs currentCourses={currentSemester?.courses || []} />
-                        )}
+                        {activeTab === "safe-score" && <GradeCutoffs />}
 
                         {/* ================= STUDY HUB TAB ================= */}
                         {activeTab === "study-hub" && (

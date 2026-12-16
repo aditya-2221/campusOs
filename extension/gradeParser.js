@@ -37,43 +37,65 @@
 
             const text = normalize(fullText);
 
-            const academicYear =
-                text.match(/\b20\d{2}-20\d{2}\b/)?.[0] || null;
-
-            const semesterNames = ["MONSOON", "WINTER", "SUMMER"];
-
             const courseRegex =
                 /\b([A-Z]{4,5}\d{3})\s+(.+?)\s+(\d+(?:\.\d+)?)\s+(A[+-]?|B[+-]?|C[+-]?|D[+-]?|E[+-]?|F|O|P)(?=\s|$)/g;
 
-            const semesters = [];
+            // Every semester block starts with "<year> <SEMESTER>",
+            // e.g. "2025-2026 MONSOON". Find ALL of them so that
+            // multiple academic years are parsed, not just the first.
+            const headerRegex =
+                /\b(20\d{2}-20\d{2})\s+(MONSOON|WINTER|SUMMER)\b/g;
 
-            for (const semesterName of semesterNames) {
-                const start = text.indexOf(semesterName);
+            const headers = [];
+            let headerMatch;
 
-                if (start === -1) continue;
+            while ((headerMatch = headerRegex.exec(text)) !== null) {
+                headers.push({
+                    academicYear: headerMatch[1],
+                    semesterName: headerMatch[2],
+                    contentStart: headerMatch.index + headerMatch[0].length,
+                    headerStart: headerMatch.index
+                });
+            }
 
-                const nextStarts = semesterNames
-                    .map(name => text.indexOf(name, start + semesterName.length))
-                    .filter(index => index !== -1);
+            const toTitleCase = (name) =>
+                name.charAt(0) + name.slice(1).toLowerCase();
 
-                const ncuIndex = text.indexOf("NON-CREDIT UNITS", start);
+            // Keyed by year + semester so a header repeated on a page
+            // break merges into one semester instead of duplicating it.
+            const semesterMap = new Map();
 
-                let end = nextStarts.length
-                    ? Math.min(...nextStarts)
+            headers.forEach((header, index) => {
+                const nextHeaderStart = headers[index + 1]
+                    ? headers[index + 1].headerStart
                     : text.length;
+
+                const ncuIndex = text.indexOf(
+                    "NON-CREDIT UNITS",
+                    header.contentStart
+                );
+
+                let end = nextHeaderStart;
 
                 if (ncuIndex !== -1) {
                     end = Math.min(end, ncuIndex);
                 }
 
-                const section = text.slice(start + semesterName.length, end);
+                const section = text.slice(header.contentStart, end);
 
                 const courses = [];
+                let firstRow = null;
                 let match;
 
                 courseRegex.lastIndex = 0;
 
                 while ((match = courseRegex.exec(section)) !== null) {
+                    if (!firstRow) {
+                        firstRow = {
+                            endIndex: match.index + match[0].length
+                        };
+                    }
+
                     courses.push({
                         courseCode: match[1],
                         courseName: match[2].trim(),
@@ -82,38 +104,60 @@
                     });
                 }
 
+                // SGPA and CGPA are printed right after the first course row.
                 let sgpa = null;
                 let cgpa = null;
 
-                if (courses.length > 0) {
-                    const firstMatch = section.match(courseRegex);
+                if (firstRow) {
+                    const values = section
+                        .slice(firstRow.endIndex)
+                        .match(/^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/);
 
-                    if (firstMatch?.length) {
-                        const row = firstMatch[0];
-                        const rowIndex = section.indexOf(row);
-                        const afterRow = section.slice(rowIndex + row.length);
-
-                        const values = afterRow.match(
-                            /^\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)/
-                        );
-
-                        if (values) {
-                            sgpa = Number(values[1]);
-                            cgpa = Number(values[2]);
-                        }
+                    if (values) {
+                        sgpa = Number(values[1]);
+                        cgpa = Number(values[2]);
                     }
                 }
 
-                semesters.push({
-                    semester:
-                        semesterName.charAt(0) +
-                        semesterName.slice(1).toLowerCase(),
-                    academicYear,
-                    courses,
-                    sgpa,
-                    cgpa
-                });
-            }
+                const key = `${header.academicYear}|${header.semesterName}`;
+                const existing = semesterMap.get(key);
+
+                if (!existing) {
+                    semesterMap.set(key, {
+                        semester: toTitleCase(header.semesterName),
+                        academicYear: header.academicYear,
+                        courses,
+                        sgpa,
+                        cgpa
+                    });
+                    return;
+                }
+
+                const knownCodes = new Set(
+                    existing.courses.map(course => course.courseCode)
+                );
+
+                for (const course of courses) {
+                    if (!knownCodes.has(course.courseCode)) {
+                        existing.courses.push(course);
+                        knownCodes.add(course.courseCode);
+                    }
+                }
+
+                if (existing.sgpa === null) existing.sgpa = sgpa;
+                if (existing.cgpa === null) existing.cgpa = cgpa;
+            });
+
+            const semesters = [...semesterMap.values()].filter(
+                semester => semester.courses.length > 0
+            );
+
+            const academicYears = [
+                ...new Set(semesters.map(semester => semester.academicYear))
+            ];
+
+            // Kept for backward compatibility: the first academic year.
+            const academicYear = academicYears[0] || null;
 
             const allCourses = semesters.flatMap(
                 semester => semester.courses
@@ -135,6 +179,7 @@
             const result = {
                 success: true,
                 academicYear,
+                academicYears,
                 courses: allCourses,
                 semesters,
                 extractedText: text,
