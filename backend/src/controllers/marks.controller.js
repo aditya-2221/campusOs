@@ -275,7 +275,7 @@ export const syncMarks = async (req, res) => {
         },
       },
       {
-        new: true,
+        returnDocument: 'after',
         upsert: true,
         runValidators: true,
         setDefaultsOnInsert: true,

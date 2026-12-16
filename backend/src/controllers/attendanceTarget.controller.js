@@ -123,7 +123,7 @@ export const updateAttendanceTarget = async (req, res) => {
                 $set: { targetPercentage }
             },
             {
-                new: true,
+                returnDocument: 'after',
                 upsert: true,
                 runValidators: true,
                 setDefaultsOnInsert: true

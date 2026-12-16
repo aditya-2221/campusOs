@@ -147,7 +147,7 @@ export const updateMarksTarget = async (req, res) => {
         $set: { targetMarks },
       },
       {
-        new: true,
+        returnDocument: 'after',
         upsert: true,
         runValidators: true,
         setDefaultsOnInsert: true,

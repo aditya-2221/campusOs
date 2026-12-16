@@ -108,7 +108,7 @@ export const updateMyProfile = async (req, res) => {
         const user = await User.findByIdAndUpdate(
             req.user._id,
             { $set: updates },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).select(
             "fullName email admissionNumber branch currentSemester profilePicture socialLinks publicProfileId isProfilePublic"
         );
@@ -183,7 +183,7 @@ export const updateProfileVisibility = async (req, res) => {
         const user = await User.findByIdAndUpdate(
             req.user._id,
             { $set: { isProfilePublic } },
-            { new: true }
+            { returnDocument: 'after' }
         ).select("isProfilePublic");
 
         if (!user) {

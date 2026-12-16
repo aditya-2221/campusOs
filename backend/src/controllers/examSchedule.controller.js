@@ -71,7 +71,7 @@ export const uploadExamSchedule = async (req, res) => {
         }
       },
       {
-        new: true,
+        returnDocument: 'after',
         upsert: true,
         runValidators: true,
         setDefaultsOnInsert: true
@@ -158,7 +158,7 @@ export const saveExamEntries = async (req, res) => {
         }
       },
       {
-        new: true,
+        returnDocument: 'after',
         upsert: true,
         runValidators: true,
         setDefaultsOnInsert: true

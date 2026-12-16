@@ -74,7 +74,7 @@ export const uploadTimetable = async (req, res) => {
         }
       },
       {
-        new: true,
+        returnDocument: 'after',
         upsert: true,
         runValidators: true,
         setDefaultsOnInsert: true
@@ -165,7 +165,7 @@ export const saveTimetableEntries = async (req, res) => {
         }
       },
       {
-        new: true,
+        returnDocument: 'after',
         runValidators: true
       }
     );

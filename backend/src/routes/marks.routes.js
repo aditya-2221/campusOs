@@ -1,3 +1,4 @@
+
 import express from "express";
 import { protect } from "../middleware/auth.middleware.js";
 import { getRegisteredCourses } from "../controllers/course.controller.js";
@@ -12,7 +13,7 @@ import {
   updateMarksTarget,
 } from "../controllers/marksTarget.controller.js";
 
-import { getEligible, saveReport, getCutoffs, getReportedCourses } from "../controllers/gradeReport.controller.js";
+import { getEligible, saveReport, getCutoffs } from "../controllers/gradeReport.controller.js";
 
 const router = express.Router();
 
@@ -26,7 +27,6 @@ router.post("/gradesheet/sync", protect, syncGradeSheet);
 router.get("/gradesheet", protect, getGradeSheets);
 
 router.get("/cutoffs", protect, getCutoffs);
-router.get("/cutoffs/courses", protect, getReportedCourses);
 router.get("/cutoffs/mine", protect, getEligible);
 router.post("/cutoffs", protect, saveReport);
 
